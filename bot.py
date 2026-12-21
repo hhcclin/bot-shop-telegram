@@ -58,45 +58,48 @@ def supplier_get_balance():
         print("Supplier balance error:", e)
     return None
 
-def supplier_get_products():
+def supplier_get_products(only_in_stock=False):
     if not (SUPPLIER_BASE and SUPPLIER_API_KEY):
         return []
+    base = SUPPLIER_BASE.rstrip("/")
+    if not base.endswith("/api"):
+        base = base + "/api"
     try:
         res = requests.get(
-            f"{SUPPLIER_BASE}/products.php",
+            f"{base}/products.php",
             params={"api_key": SUPPLIER_API_KEY},
-            timeout=12,
+            timeout=15,
         ).json()
     except Exception as e:
         print("Supplier products error:", e)
         return []
 
-    raw_items = []
-    if isinstance(res, list):
-        raw_items = res
-    elif isinstance(res, dict):
-        cats = res.get("categories") or res.get("data") or res.get("products") or []
-        if isinstance(cats, list):
-            for entry in cats:
-                if isinstance(entry, dict) and isinstance(entry.get("products"), list):
-                    raw_items.extend(entry["products"])
-                elif isinstance(entry, dict):
-                    raw_items.append(entry)
+    if not isinstance(res, dict) or str(res.get("status", "")).lower() != "success":
+        print("Supplier API unexpected response:", str(res)[:300])
+        return []
 
     result = []
-    for p in raw_items:
-        pid = str(p.get("id") or p.get("product_id") or "").strip()
-        if not pid:
-            continue
-        base_price = int(float(str(p.get("price", 0)).replace(",", "")))
-        stock = int(float(str(p.get("amount", p.get("stock", 0)))))
-        result.append({
-            "id": pid,
-            "name": str(p.get("name") or p.get("title") or f"SP #{pid}"),
-            "base_price": base_price,
-            "sell_price": calc_sell_price(base_price),
-            "stock": stock,
-        })
+    for cat in res.get("categories", []):
+        cat_name = str(cat.get("name", "")).strip()
+        for p in cat.get("products") or []:
+            pid = str(p.get("id", "")).strip()
+            if not pid:
+                continue
+            try:
+                base_price = int(round(float(str(p.get("price", 0)).replace(",", ""))))
+                stock = int(float(str(p.get("amount", 0)).replace(",", "")))
+            except Exception:
+                continue
+            if only_in_stock and stock <= 0:
+                continue
+            result.append({
+                "id": pid,
+                "category": cat_name,
+                "name": str(p.get("name", f"SP #{pid}")).strip(),
+                "base_price": base_price,
+                "sell_price": calc_sell_price(base_price),
+                "stock": stock,
+            })
     return result
 
 def supplier_buy(product_id, qty):
@@ -256,25 +259,30 @@ def build_customer_menu(user_id):
     )
     return text, markup
 
-@bot.message_handler(commands=['start', 'menu'])
-def start_cmd(message):
-    text, markup = build_customer_menu(message.from_user.id)
-    bot.send_message(message.chat.id, text, reply_markup=markup, parse_mode="HTML")
-
-@bot.callback_query_handler(func=lambda call: True)
-def callback_handler(call):
-    uid = call.from_user.id
-    user = get_user(uid)
-
-    if call.data == "refresh_menu":
-        text, markup = build_customer_menu(uid)
-        try:
-            bot.edit_message_text(
-                text,
-                chat_id=call.message.chat.id,
-                message_id=call.message.message_id,
-                reply_markup=markup,
-                parse_mode="HTML",
+@bot.message_handler(commands=['kho_api'])
+def cmd_supplier_list(message):
+    items = supplier_get_products(only_in_stock=True)
+    if not items:
+        bot.reply_to(message, "Chua lay duoc san pham con hang tu kho API (kiem tra SUPPLIER_API_KEY / log Render).")
+        return
+    markup = InlineKeyboardMarkup(row_width=1)
+    lines = [f"<b>KHO TU DONG (API) - Con {len(items)} mat hang</b>"]
+    for p in items[:12]:
+        short_name = p["name"][:48] + ("..." if len(p["name"]) > 48 else "")
+        lines.append(
+            f"- <b>{short_name}</b>: <code>{p['sell_price']:,}d</code> <i>(Con: {p['stock']})</i>"
+        )
+        markup.add(
+            InlineKeyboardButton(
+                f"Mua 1 | {short_name[:28]} - {p['sell_price']:,}d",
+                callback_data=f"apibuy|{p['id']}|1",
+            )
+        )
+    if message.from_user.id == ADMIN_ID:
+        bal = supplier_get_balance()
+        if bal is not None:
+            lines.append(f"\n<i>[Admin] So du vi nguon: {bal:,}d</i>")
+    bot.send_message(message.chat.id, "\n".join(lines), reply_markup=markup, parse_mode="HTML")
             )
         except Exception:
             pass
