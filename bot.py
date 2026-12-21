@@ -488,8 +488,25 @@ def scan_usdt_worker():
 def keep_alive():
     return "Shop Bot is running 24/7!", 200
 
+def run_bot_forever():
+    try:
+        bot.remove_webhook()
+    except Exception as e:
+        print("Remove webhook error:", e)
+    while True:
+        try:
+            bot.infinity_polling(
+                skip_pending=False,
+                timeout=20,
+                long_polling_timeout=20
+            )
+        except Exception as e:
+            print("Polling error, retrying in 5s:", e)
+            time.sleep(5)
+
 if __name__ == "__main__":
     threading.Thread(target=scan_usdt_worker, daemon=True).start()
-    threading.Thread(target=lambda: bot.infinity_polling(skip_pending=True), daemon=True).start()
+    threading.Thread(target=run_bot_forever, daemon=True).start()
     port = int(os.environ.get("PORT", 10000))
     app.run(host="0.0.0.0", port=port)
+
