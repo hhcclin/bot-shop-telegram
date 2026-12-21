@@ -33,6 +33,7 @@ def get_db():
 
 def init_db():
     with db_lock:
+        ADMIN_UPLOAD_MODE = ""
         conn = get_db()
         c = conn.cursor()
         c.execute("CREATE TABLE IF NOT EXISTS users (user_id INTEGER PRIMARY KEY, balance INTEGER DEFAULT 0)")
@@ -80,39 +81,48 @@ def get_user(user_id):
         return dict(row)
 
 # ================= 3. MENU KHÁCH HÀNG =================
-@bot.message_handler(commands=['start'])
-def start_cmd(message):
-    user = get_user(message.from_user.id)
-    cats = get_categories()
+@bot.message_handler(commands=['chedo'])
+def admin_set_upload_mode(message):
+    global ADMIN_UPLOAD_MODE
+    if message.from_user.id != ADMIN_ID:
+        return
+    parts = message.text.split()
+    if len(parts) < 2 or parts[1].lower() == "off":
+        ADMIN_UPLOAD_MODE = ""
+        bot.reply_to(message, "⏹ Đã tắt chế độ nạp hàng loạt.")
+        return
+    code = parts[1].lower().replace("#", "")
+    cat = get_category(code)
+    if not cat:
+        bot.reply_to(message, f"❌ Không tìm thấy mã phân loại <code>{code}</code>.", parse_mode="HTML")
+        return
+    ADMIN_UPLOAD_MODE = code
+    bot.reply_to(message, f"📥 <b>ĐANG BẬT NẠP HÀNG LOẠT: {cat['name']}</b>\nBây giờ bạn có thể kéo thả cả trăm file cùng lúc mà không cần gõ ghi chú. Nạp xong hãy gõ <code>/chedo off</code>.", parse_mode="HTML")
 
-    lines = []
-    markup = InlineKeyboardMarkup(row_width=2)
-    buttons = []
+@bot.message_handler(content_types=['document'])
+def admin_upload_doc(message):
+    if message.from_user.id != ADMIN_ID:
+        return
+    code = ""
+    if message.caption and message.caption.strip().startswith("#"):
+        code = message.caption.strip().lower().split()[0].replace("#", "")
+    elif ADMIN_UPLOAD_MODE:
+        code = ADMIN_UPLOAD_MODE
 
+    if not code:
+        return
+
+    cat = get_category(code)
+    if not cat:
+        bot.reply_to(message, f"❌ Chưa có mã phân loại <code>{code}</code>.", parse_mode="HTML")
+        return
     with db_lock:
         conn = get_db()
-        for cat in cats:
-            code = cat["code"]
-            stock = conn.execute("SELECT COUNT(*) FROM inventory WHERE type=? AND status='available'", (code,)).fetchone()[0]
-            lines.append(f"• <b>{cat['name']}:</b> <code>{cat['price']:,}đ</code> <i>(Còn: {stock})</i>")
-            buttons.append(InlineKeyboardButton(f"{cat['name']} ({stock})", callback_data=f"sel|{code}"))
+        conn.execute("INSERT INTO inventory (type, data, is_file, status, added_at) VALUES (?, ?, 1, 'available', ?)", (code, message.document.file_id, int(time.time())))
+        conn.commit()
+        count = conn.execute("SELECT COUNT(*) FROM inventory WHERE type=? AND status='available'", (code,)).fetchone()[0]
         conn.close()
-
-    cat_text = "\n".join(lines) if lines else "<i>Chưa có sản phẩm nào trong kho.</i>"
-    text = (
-        f"🛒 <b>HỆ THỐNG BÁN TÀI NGUYÊN TỰ ĐỘNG</b>\n"
-        f"━━━━━━━━━━━━━━━━━━━━━━\n"
-        f"👤 ID: <code>{user['user_id']}</code>\n"
-        f"💰 Số dư: <b>{user['balance']:,}đ</b>\n"
-        f"━━━━━━━━━━━━━━━━━━━━━━\n"
-        f"📦 <b>BẢNG GIÁ & TỒN KHO:</b>\n"
-        f"{cat_text}\n"
-    )
-
-    if buttons:
-        markup.add(*buttons)
-    markup.add(InlineKeyboardButton("💳 Nạp VNĐ / USDT", callback_data="dep_menu"))
-    bot.send_message(message.chat.id, text, reply_markup=markup, parse_mode="HTML")
+    bot.reply_to(message, f"✅ Đã nạp 1 file vào <b>{cat['name']}</b> (Tổng tồn: <b>{count}</b>)", parse_mode="HTML")
 
 # ================= 4. XỬ LÝ NÚT BẤM =================
 @bot.callback_query_handler(func=lambda call: True)
