@@ -155,22 +155,18 @@ def callback_handler(call):
 
     if call.data == "dep_menu":
         markup = InlineKeyboardMarkup(row_width=1)
-        markup.add(
-            InlineKeyboardButton("Chuyen khoan Ngan hang (VietQR 24/7)", callback_data="dep_vnd"),
-            InlineKeyboardButton("Nap USDT (BEP20 / TRC20)", callback_data="dep_usdt"),
-        )
-        bot.send_message(
-            call.message.chat.id,
-            "<b>Chon phuong thuc nap tien tu dong:</b>",
-            reply_markup=markup,
-            parse_mode="HTML",
-        )
-        return
+    markup.add(
+        InlineKeyboardButton("Nap VND / USDT", callback_data="dep_menu"),
+        InlineKeyboardButton("Lam moi", callback_data="refresh_menu"),
+    )
+    markup.add(
+        InlineKeyboardButton("Lien he ho tro (@linhhcc)", url="https://t.me"),
+    )
+    return text, markup
 
     if call.data == "dep_vnd":
         memo = f"NAP{uid}"
         qr_url = f"https://vietqr.io{BANK_ID}-{BANK_ACC}-compact2.png?addInfo={memo}"
-        caption = (
             f"<b>NAP TIEN NGAN HANG TU DONG</b>\n"
             f"- Ngan hang: <code>{BANK_ID}</code>\n"
             f"- So tai khoan: <code>{BANK_ACC}</code>\n"
