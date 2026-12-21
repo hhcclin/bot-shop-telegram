@@ -8,7 +8,6 @@ from flask import Flask, request
 import telebot
 from telebot.types import InlineKeyboardMarkup, InlineKeyboardButton
 
-# ================= 1. CẤU HÌNH HỆ THỐNG =================
 BOT_TOKEN = os.environ.get("BOT_TOKEN", "").strip()
 ADMIN_ID = int(os.environ.get("ADMIN_ID", "6273066670"))
 
@@ -24,8 +23,8 @@ USDT_RATE = int(os.environ.get("USDT_RATE", "25500"))
 bot = telebot.TeleBot(BOT_TOKEN)
 app = Flask(__name__)
 db_lock = threading.Lock()
+ADMIN_UPLOAD_MODE = ""
 
-# ================= 2. CƠ SỞ DỮ LIỆU SQLITE =================
 def get_db():
     conn = sqlite3.connect("shop_bot.db", check_same_thread=False)
     conn.row_factory = sqlite3.Row
@@ -33,20 +32,26 @@ def get_db():
 
 def init_db():
     with db_lock:
-        ADMIN_UPLOAD_MODE = ""
         conn = get_db()
         c = conn.cursor()
         c.execute("CREATE TABLE IF NOT EXISTS users (user_id INTEGER PRIMARY KEY, balance INTEGER DEFAULT 0)")
         c.execute("CREATE TABLE IF NOT EXISTS categories (code TEXT PRIMARY KEY, name TEXT, price INTEGER)")
-        c.execute("CREATE TABLE IF NOT EXISTS inventory (id INTEGER PRIMARY KEY AUTOINCREMENT, type TEXT, data TEXT, is_file INTEGER DEFAULT 0, status TEXT, buyer_id INTEGER, added_at INTEGER, sold_at INTEGER)")
-        c.execute("CREATE TABLE IF NOT EXISTS transactions (tx_id TEXT PRIMARY KEY, type TEXT, amount REAL, uid INTEGER, time INTEGER)")
-        
+        c.execute(
+            "CREATE TABLE IF NOT EXISTS inventory ("
+            "id INTEGER PRIMARY KEY AUTOINCREMENT, "
+            "type TEXT, data TEXT, is_file INTEGER DEFAULT 0, "
+            "status TEXT, buyer_id INTEGER, added_at INTEGER, sold_at INTEGER)"
+        )
+        c.execute(
+            "CREATE TABLE IF NOT EXISTS transactions ("
+            "tx_id TEXT PRIMARY KEY, type TEXT, amount REAL, uid INTEGER, time INTEGER)"
+        )
         if c.execute("SELECT COUNT(*) FROM categories").fetchone()[0] == 0:
             defaults = [
-                ("tdata_vn", "📁 Tdata Việt Nam", 15000),
-                ("tdata_us", "📁 Tdata Ngoại", 12000),
-                ("session", "📄 Session Tele", 12000),
-                ("proxy", "🌐 Proxy IPv4", 5000)
+                ("tele_vn", "Telegram Viet Nam", 15000),
+                ("tele_us", "Telegram Ngoai", 12000),
+                ("session", "Session Tele", 12000),
+                ("proxy", "Proxy IPv4", 5000),
             ]
             c.executemany("INSERT INTO categories (code, name, price) VALUES (?, ?, ?)", defaults)
         conn.commit()
@@ -79,188 +84,227 @@ def get_user(user_id):
             return {"user_id": user_id, "balance": 0}
         conn.close()
         return dict(row)
+def build_customer_menu(user_id):
+    user = get_user(user_id)
+    cats = get_categories()
+    lines = []
+    markup = InlineKeyboardMarkup(row_width=2)
+    buttons = []
 
-# ================= 3. MENU KHÁCH HÀNG =================
-@bot.message_handler(commands=['chedo'])
-def admin_set_upload_mode(message):
-    global ADMIN_UPLOAD_MODE
-    if message.from_user.id != ADMIN_ID:
-        return
-    parts = message.text.split()
-    if len(parts) < 2 or parts[1].lower() == "off":
-        ADMIN_UPLOAD_MODE = ""
-        bot.reply_to(message, "⏹ Đã tắt chế độ nạp hàng loạt.")
-        return
-    code = parts[1].lower().replace("#", "")
-    cat = get_category(code)
-    if not cat:
-        bot.reply_to(message, f"❌ Không tìm thấy mã phân loại <code>{code}</code>.", parse_mode="HTML")
-        return
-    ADMIN_UPLOAD_MODE = code
-    bot.reply_to(message, f"📥 <b>ĐANG BẬT NẠP HÀNG LOẠT: {cat['name']}</b>\nBây giờ bạn có thể kéo thả cả trăm file cùng lúc mà không cần gõ ghi chú. Nạp xong hãy gõ <code>/chedo off</code>.", parse_mode="HTML")
-
-@bot.message_handler(content_types=['document'])
-def admin_upload_doc(message):
-    if message.from_user.id != ADMIN_ID:
-        return
-    code = ""
-    if message.caption and message.caption.strip().startswith("#"):
-        code = message.caption.strip().lower().split()[0].replace("#", "")
-    elif ADMIN_UPLOAD_MODE:
-        code = ADMIN_UPLOAD_MODE
-
-    if not code:
-        return
-
-    cat = get_category(code)
-    if not cat:
-        bot.reply_to(message, f"❌ Chưa có mã phân loại <code>{code}</code>.", parse_mode="HTML")
-        return
     with db_lock:
         conn = get_db()
-        conn.execute("INSERT INTO inventory (type, data, is_file, status, added_at) VALUES (?, ?, 1, 'available', ?)", (code, message.document.file_id, int(time.time())))
-        conn.commit()
-        count = conn.execute("SELECT COUNT(*) FROM inventory WHERE type=? AND status='available'", (code,)).fetchone()[0]
+        for cat in cats:
+            code = cat["code"]
+            stock = conn.execute(
+                "SELECT COUNT(*) FROM inventory WHERE type=? AND status='available'",
+                (code,),
+            ).fetchone()[0]
+            lines.append(
+                f"- <b>{cat['name']}:</b> <code>{cat['price']:,}d</code> <i>(Con: {stock})</i>"
+            )
+            buttons.append(
+                InlineKeyboardButton(
+                    f"{cat['name']} ({stock})", callback_data=f"sel|{code}"
+                )
+            )
         conn.close()
-    bot.reply_to(message, f"✅ Đã nạp 1 file vào <b>{cat['name']}</b> (Tổng tồn: <b>{count}</b>)", parse_mode="HTML")
 
-# ================= 4. XỬ LÝ NÚT BẤM =================
+    cat_text = "\n".join(lines) if lines else "<i>Hien chua co san pham nao.</i>"
+    text = (
+        f"<b>SHOP TAI NGUYEN TU DONG 24/7</b>\n"
+        f"----------------------\n"
+        f"ID khach hang: <code>{user['user_id']}</code>\n"
+        f"So du hien tai: <b>{user['balance']:,}d</b>\n"
+        f"----------------------\n"
+        f"<b>DANH MUC VA TON KHO:</b>\n"
+        f"{cat_text}\n\n"
+        f"<i>Giao hang tu dong ngay sau khi thanh toan.</i>"
+    )
+    if buttons:
+        markup.add(*buttons)
+    markup.add(
+        InlineKeyboardButton("Nap VND / USDT", callback_data="dep_menu"),
+        InlineKeyboardButton("Lam moi", callback_data="refresh_menu"),
+    )
+    return text, markup
+
+@bot.message_handler(commands=['start', 'menu'])
+def start_cmd(message):
+    text, markup = build_customer_menu(message.from_user.id)
+    bot.send_message(message.chat.id, text, reply_markup=markup, parse_mode="HTML")
+
 @bot.callback_query_handler(func=lambda call: True)
 def callback_handler(call):
     uid = call.from_user.id
     user = get_user(uid)
 
+    if call.data == "refresh_menu":
+        text, markup = build_customer_menu(uid)
+        try:
+            bot.edit_message_text(
+                text,
+                chat_id=call.message.chat.id,
+                message_id=call.message.message_id,
+                reply_markup=markup,
+                parse_mode="HTML",
+            )
+        except Exception:
+            pass
+        bot.answer_callback_query(call.id, "Da cap nhat ton kho moi nhat.")
+        return
+
     if call.data == "dep_menu":
         markup = InlineKeyboardMarkup(row_width=1)
         markup.add(
-            InlineKeyboardButton("🏦 Chuyển khoản Ngân hàng (VietQR 24/7)", callback_data="dep_vnd"),
-            InlineKeyboardButton("₮ Nạp USDT (Mạng BEP20 / TRC20)", callback_data="dep_usdt")
+            InlineKeyboardButton("Chuyen khoan Ngan hang (VietQR 24/7)", callback_data="dep_vnd"),
+            InlineKeyboardButton("Nap USDT (BEP20 / TRC20)", callback_data="dep_usdt"),
         )
-        bot.send_message(call.message.chat.id, "💳 <b>Chọn phương thức nạp tiền tự động:</b>", reply_markup=markup, parse_mode="HTML")
+        bot.send_message(
+            call.message.chat.id,
+            "<b>Chon phuong thuc nap tien tu dong:</b>",
+            reply_markup=markup,
+            parse_mode="HTML",
+        )
+        return
 
-    elif call.data == "dep_vnd":
+    if call.data == "dep_vnd":
         memo = f"NAP{uid}"
         qr_url = f"https://vietqr.io{BANK_ID}-{BANK_ACC}-compact2.png?addInfo={memo}"
         caption = (
-            f"🏦 <b>NẠP TIỀN NGÂN HÀNG TỰ ĐỘNG</b>\n"
-            f"• Ngân hàng: <code>{BANK_ID}</code>\n"
-            f"• Số tài khoản: <code>{BANK_ACC}</code>\n"
-            f"• Nội dung bắt buộc: <code>{memo}</code>\n\n"
-            f"⚡ <i>Hệ thống tự động cộng tiền sau 10 giây khi chuyển đúng nội dung.</i>"
+            f"<b>NAP TIEN NGAN HANG TU DONG</b>\n"
+            f"- Ngan hang: <code>{BANK_ID}</code>\n"
+            f"- So tai khoan: <code>{BANK_ACC}</code>\n"
+            f"- Noi dung bat buoc: <code>{memo}</code>\n\n"
+            f"<i>He thong tu dong cong tien khi chuyen dung noi dung.</i>"
         )
         bot.send_photo(call.message.chat.id, qr_url, caption=caption, parse_mode="HTML")
-
-    elif call.data == "dep_usdt":
+        return
+    if call.data == "dep_usdt":
         unique_dec = str(uid)[-3:].zfill(3)
         text = (
-            f"₮ <b>NẠP USDT TỰ ĐỘNG (1 USDT = {USDT_RATE:,}đ)</b>\n"
-            f"━━━━━━━━━━━━━━━━━━━━━━\n"
-            f"🔸 <b>Mạng BEP20 (BSC):</b>\n<code>{USDT_BEP20}</code>\n\n"
-            f"🔸 <b>Mạng TRC20 (TRON):</b>\n<code>{USDT_TRC20}</code>\n"
-            f"━━━━━━━━━━━━━━━━━━━━━━\n"
-            f"⚠️ <b>QUY TẮC NHẬN DIỆN TỰ ĐỘNG:</b>\n"
-            f"Vui lòng chuyển số tiền có đuôi thập phân là <b>.{unique_dec}</b>\n"
-            f"👉 Ví dụ nạp 10 USDT hãy chuyển: <b>10.{unique_dec} USDT</b>\n"
-            f"⚡ <i>Tự động cộng tiền sau 30 - 60 giây.</i>"
+            f"<b>NAP USDT TU DONG (1 USDT = {USDT_RATE:,}d)</b>\n"
+            f"----------------------\n"
+            f"<b>Mang BEP20 (BSC):</b>\n<code>{USDT_BEP20}</code>\n\n"
+            f"<b>Mang TRC20 (TRON):</b>\n<code>{USDT_TRC20}</code>\n"
+            f"----------------------\n"
+            f"Vui long chuyen so tien co duoi thap phan la <b>.{unique_dec}</b>\n"
+            f"Vi du nap 10 USDT hay chuyen: <b>10.{unique_dec} USDT</b>"
         )
         bot.send_message(call.message.chat.id, text, parse_mode="HTML")
+        return
 
-    elif call.data.startswith("sel|"):
+    if call.data.startswith("sel|"):
         code = call.data.split("|")[1]
         cat = get_category(code)
         if not cat:
-            bot.answer_callback_query(call.id, "❌ Danh mục không tồn tại!", show_alert=True)
+            bot.answer_callback_query(call.id, "Danh muc khong ton tai!", show_alert=True)
             return
-
         with db_lock:
             conn = get_db()
-            stock = conn.execute("SELECT COUNT(*) FROM inventory WHERE type=? AND status='available'", (code,)).fetchone()[0]
+            stock = conn.execute(
+                "SELECT COUNT(*) FROM inventory WHERE type=? AND status='available'",
+                (code,),
+            ).fetchone()[0]
             conn.close()
         if stock == 0:
-            bot.answer_callback_query(call.id, "❌ Sản phẩm này hiện đang hết hàng!", show_alert=True)
+            bot.answer_callback_query(call.id, "San pham nay hien dang het hang!", show_alert=True)
             return
-
         markup = InlineKeyboardMarkup(row_width=3)
         markup.add(
             InlineKeyboardButton("Mua 1", callback_data=f"buy|{code}|1"),
             InlineKeyboardButton("Mua 5", callback_data=f"buy|{code}|5"),
             InlineKeyboardButton("Mua 10", callback_data=f"buy|{code}|10"),
             InlineKeyboardButton("Mua 20", callback_data=f"buy|{code}|20"),
-            InlineKeyboardButton("Mua 50", callback_data=f"buy|{code}|50")
+            InlineKeyboardButton("Mua 50", callback_data=f"buy|{code}|50"),
         )
         bot.send_message(
             call.message.chat.id,
-            f"📦 Sản phẩm: <b>{cat['name']}</b> (Tồn kho: <code>{stock}</code>)\nĐơn giá: <code>{cat['price']:,}đ</code>\nChọn số lượng muốn mua:",
+            f"San pham: <b>{cat['name']}</b> (Ton kho: <code>{stock}</code>)\n"
+            f"Don gia: <code>{cat['price']:,}d</code>\nChon so luong muon mua:",
             reply_markup=markup,
-            parse_mode="HTML"
+            parse_mode="HTML",
         )
+        return
 
-    elif call.data.startswith("buy|"):
+    if call.data.startswith("buy|"):
         _, code, qty_str = call.data.split("|")
         qty = int(qty_str)
         cat = get_category(code)
         if not cat:
             return
-
         total_cost = cat["price"] * qty
         if user["balance"] < total_cost:
-            bot.answer_callback_query(call.id, f"❌ Thiếu {total_cost - user['balance']:,}đ! Vui lòng nạp thêm.", show_alert=True)
+            bot.answer_callback_query(
+                call.id,
+                f"Thieu {total_cost - user['balance']:,}d! Vui long nap them.",
+                show_alert=True,
+            )
             return
-
         with db_lock:
             conn = get_db()
-            items = conn.execute("SELECT id, data, is_file FROM inventory WHERE type=? AND status='available' LIMIT ?", (code, qty)).fetchall()
+            items = conn.execute(
+                "SELECT id, data, is_file FROM inventory WHERE type=? AND status='available' LIMIT ?",
+                (code, qty),
+            ).fetchall()
             if len(items) < qty:
                 conn.close()
-                bot.answer_callback_query(call.id, f"❌ Kho chỉ còn {len(items)} cái!", show_alert=True)
+                bot.answer_callback_query(call.id, f"Kho chi con {len(items)} cai!", show_alert=True)
                 return
-
             conn.execute("UPDATE users SET balance = balance - ? WHERE user_id = ?", (total_cost, uid))
             ids = [str(x["id"]) for x in items]
-            conn.execute(f"UPDATE inventory SET status='sold', buyer_id=?, sold_at=? WHERE id IN ({','.join(['?']*len(ids))})", [uid, int(time.time())] + ids)
+            placeholders = ",".join(["?"] * len(ids))
+            conn.execute(
+                f"UPDATE inventory SET status='sold', buyer_id=?, sold_at=? WHERE id IN ({placeholders})",
+                [uid, int(time.time())] + ids,
+            )
             conn.commit()
             conn.close()
-
-        bot.send_message(call.message.chat.id, f"✅ Mua thành công <b>{qty} {cat['name']}</b> (-{total_cost:,}đ). Đang xuất hàng...", parse_mode="HTML")
-
+        bot.send_message(
+            call.message.chat.id,
+            f"Mua thanh cong <b>{qty} {cat['name']}</b> (-{total_cost:,}d). Dang xuat hang...",
+            parse_mode="HTML",
+        )
         file_items = [x for x in items if x["is_file"] == 1]
         text_items = [x for x in items if x["is_file"] == 0]
-
         for item in file_items:
             bot.send_document(call.message.chat.id, item["data"])
             time.sleep(0.3)
-
         if text_items:
             raw_text = "\n".join([x["data"] for x in text_items])
             if len(text_items) <= 15:
-                bot.send_message(call.message.chat.id, f"📋 <b>DANH SÁCH {cat['name']} ({len(text_items)}):</b>\n<pre>{raw_text}</pre>", parse_mode="HTML")
+                bot.send_message(
+                    call.message.chat.id,
+                    f"<b>DANH SACH {cat['name']} ({len(text_items)}):</b>\n<pre>{raw_text}</pre>",
+                    parse_mode="HTML",
+                )
             else:
-                file_obj = io.BytesIO(raw_text.encode('utf-8'))
+                file_obj = io.BytesIO(raw_text.encode("utf-8"))
                 file_obj.name = f"{code}_{len(text_items)}pcs_{uid}.txt"
-                bot.send_document(call.message.chat.id, file_obj, caption=f"📋 File chứa {len(text_items)} {cat['name']} của bạn.")
-
-# ================= 5. BẢNG ĐIỀU KHIỂN ADMIN =================
+                bot.send_document(
+                    call.message.chat.id,
+                    file_obj,
+                    caption=f"File chua {len(text_items)} {cat['name']} cua ban.",
+                )
 @bot.message_handler(commands=['admin'])
 def admin_help(message):
     if message.from_user.id != ADMIN_ID:
         return
     cats = get_categories()
-    cat_list = "\n".join([f"• <code>{c['code']}</code> : {c['name']} ({c['price']:,}đ)" for c in cats])
+    cat_list = "\n".join(
+        [f"- <code>{c['code']}</code> : {c['name']} ({c['price']:,}d)" for c in cats]
+    ) or "- <i>Chua co phan loai nao</i>"
     text = (
-        f"🛠 <b>QUẢN LÝ KHO & PHÂN LOẠI SẢN PHẨM:</b>\n\n"
-        f"📌 <b>Danh sách mã phân loại hiện có:</b>\n{cat_list}\n\n"
-        f"1️⃣ <b>Thêm phân loại mới:</b>\n"
-        f"<code>/them_sp tdata_us Tdata Mỹ 18000</code>\n\n"
-        f"2️⃣ <b>Xóa phân loại:</b>\n"
-        f"<code>/xoa_sp tdata_us</code>\n\n"
-        f"3️⃣ <b>Nạp hàng dạng File (.zip/.rar):</b>\n"
-        f"Gửi file kèm ghi chú là <code>#mã_phân_loại</code> (VD: <code>#tdata_vn</code>)\n\n"
-        f"4️⃣ <b>Nạp hàng dạng chữ (Proxy, SĐT|Pass|2FA):</b>\n"
-        f"<code>/nap proxy</code>\n<code>ip:port:user:pass</code>\n\n"
-        f"5️⃣ <b>Đổi giá / Cộng tiền / Thống kê:</b>\n"
-        f"• <code>/setgia tdata_vn 16000</code>\n"
-        f"• <code>/cong 123456789 50000</code>\n"
-        f"• <code>/thongke</code>"
+        f"<b>BANG LENH QUAN TRI</b>\n"
+        f"----------------------\n"
+        f"<b>Ma phan loai hien co:</b>\n{cat_list}\n\n"
+        f"- Them loai: /them_sp tele_vn Telegram Viet 15000\n"
+        f"- Xoa loai: /xoa_sp tele_vn\n"
+        f"- Doi gia: /setgia tele_vn 18000\n"
+        f"- Nap chu: /nap proxy (xuong dong dan danh sach)\n"
+        f"- Nap file: gui file .zip/.rar kem ghi chu #tele_vn\n"
+        f"- Nap loat file: /chedo tele_vn (xong go /chedo off)\n"
+        f"- Cong/tru tien: /cong 123456789 50000\n"
+        f"- Thong ke: /thongke"
     )
     bot.reply_to(message, text, parse_mode="HTML")
 
@@ -277,12 +321,23 @@ def admin_add_cat(message):
             raise ValueError()
         with db_lock:
             conn = get_db()
-            conn.execute("INSERT OR REPLACE INTO categories (code, name, price) VALUES (?, ?, ?)", (code, name, price))
+            conn.execute(
+                "INSERT OR REPLACE INTO categories (code, name, price) VALUES (?, ?, ?)",
+                (code, name, price),
+            )
             conn.commit()
             conn.close()
-        bot.reply_to(message, f"✅ Đã lưu phân loại: <b>{name}</b>\n• Mã nạp: <code>#{code}</code>\n• Giá bán: <b>{price:,}đ</b>", parse_mode="HTML")
+        bot.reply_to(
+            message,
+            f"Da luu phan loai: <b>{name}</b>\nMa nap: <code>#{code}</code>\nGia ban: <b>{price:,}d</b>",
+            parse_mode="HTML",
+        )
     except Exception:
-        bot.reply_to(message, "❌ Cú pháp: <code>/them_sp mã_ngắn Tên Hiển Thị Giá</code>\nVí dụ: <code>/them_sp tdata_vn 📁 Tdata Việt 15000</code>", parse_mode="HTML")
+        bot.reply_to(
+            message,
+            "Cu phap: /them_sp tele_vn Telegram Viet 15000",
+            parse_mode="HTML",
+        )
 
 @bot.message_handler(commands=['xoa_sp'])
 def admin_del_cat(message):
@@ -295,56 +350,102 @@ def admin_del_cat(message):
             conn.execute("DELETE FROM categories WHERE code = ?", (code,))
             conn.commit()
             conn.close()
-        bot.reply_to(message, f"🗑 Đã xóa phân loại <code>{code}</code>.", parse_mode="HTML")
+        bot.reply_to(message, f"Da xoa phan loai <code>{code}</code>.", parse_mode="HTML")
     except Exception:
-        bot.reply_to(message, "❌ Cú pháp: <code>/xoa_sp mã_ngắn</code>", parse_mode="HTML")
+        bot.reply_to(message, "Cu phap: /xoa_sp tele_vn", parse_mode="HTML")
+
+@bot.message_handler(commands=['chedo'])
+def admin_set_upload_mode(message):
+    global ADMIN_UPLOAD_MODE
+    if message.from_user.id != ADMIN_ID:
+        return
+    parts = message.text.split()
+    if len(parts) < 2 or parts[1].lower() == "off":
+        ADMIN_UPLOAD_MODE = ""
+        bot.reply_to(message, "Da tat che do nap hang loat.")
+        return
+    code = parts[1].lower().replace("#", "")
+    cat = get_category(code)
+    if not cat:
+        bot.reply_to(message, f"Khong tim thay ma phan loai <code>{code}</code>.", parse_mode="HTML")
+        return
+    ADMIN_UPLOAD_MODE = code
+    bot.reply_to(
+        message,
+        f"Dang bat nap hang loat cho <b>{cat['name']}</b>. Nap xong hay go /chedo off.",
+        parse_mode="HTML",
+    )
 
 @bot.message_handler(content_types=['document'])
 def admin_upload_doc(message):
-    if message.from_user.id != ADMIN_ID or not message.caption:
+    if message.from_user.id != ADMIN_ID:
         return
-    cap = message.caption.strip().lower()
-    if cap.startswith("#"):
-        code = cap.split()[0].replace("#", "")
-        cat = get_category(code)
-        if not cat:
-            bot.reply_to(message, f"❌ Chưa có mã phân loại <code>{code}</code>. Hãy gõ /admin để xem danh sách mã.", parse_mode="HTML")
-            return
-        with db_lock:
-            conn = get_db()
-            conn.execute("INSERT INTO inventory (type, data, is_file, status, added_at) VALUES (?, ?, 1, 'available', ?)", (code, message.document.file_id, int(time.time())))
-            conn.commit()
-            count = conn.execute("SELECT COUNT(*) FROM inventory WHERE type=? AND status='available'", (code,)).fetchone()[0]
-            conn.close()
-        bot.reply_to(message, f"✅ Đã nạp 1 file vào mục <b>{cat['name']}</b>. Tồn kho hiện tại: <b>{count}</b>", parse_mode="HTML")
+    code = ""
+    if message.caption and message.caption.strip().startswith("#"):
+        code = message.caption.strip().lower().split()[0].replace("#", "")
+    elif ADMIN_UPLOAD_MODE:
+        code = ADMIN_UPLOAD_MODE
+    if not code:
+        return
+    cat = get_category(code)
+    if not cat:
+        bot.reply_to(message, f"Chua co ma phan loai <code>{code}</code>.", parse_mode="HTML")
+        return
+    with db_lock:
+        conn = get_db()
+        conn.execute(
+            "INSERT INTO inventory (type, data, is_file, status, added_at) VALUES (?, ?, 1, 'available', ?)",
+            (code, message.document.file_id, int(time.time())),
+        )
+        conn.commit()
+        count = conn.execute(
+            "SELECT COUNT(*) FROM inventory WHERE type=? AND status='available'",
+            (code,),
+        ).fetchone()[0]
+        conn.close()
+    bot.reply_to(
+        message,
+        f"Da nap 1 file vao <b>{cat['name']}</b> (Tong ton: <b>{count}</b>)",
+        parse_mode="HTML",
+    )
 
 @bot.message_handler(commands=['nap'])
 def admin_upload_text(message):
     if message.from_user.id != ADMIN_ID:
         return
-    lines = message.text.split('\n')
+    lines = message.text.split("\n")
     header = lines[0].split()
     if len(header) < 2:
-        bot.reply_to(message, "❌ Cú pháp: <code>/nap mã_phân_loại</code> rồi xuống dòng dán dữ liệu.", parse_mode="HTML")
+        bot.reply_to(message, "Cu phap: /nap proxy roi xuong dong dan danh sach.", parse_mode="HTML")
         return
     code = header[1].lower()
     cat = get_category(code)
     if not cat:
-        bot.reply_to(message, f"❌ Mã phân loại <code>{code}</code> không tồn tại.", parse_mode="HTML")
+        bot.reply_to(message, f"Ma phan loai <code>{code}</code> khong ton tai.", parse_mode="HTML")
         return
     items = [line.strip() for line in lines[1:] if line.strip()]
     if items:
         with db_lock:
             conn = get_db()
             now = int(time.time())
-            conn.executemany("INSERT INTO inventory (type, data, is_file, status, added_at) VALUES (?, ?, 0, 'available', ?)", [(code, x, now) for x in items])
+            conn.executemany(
+                "INSERT INTO inventory (type, data, is_file, status, added_at) VALUES (?, ?, 0, 'available', ?)",
+                [(code, x, now) for x in items],
+            )
             conn.commit()
-            count = conn.execute("SELECT COUNT(*) FROM inventory WHERE type=? AND status='available'", (code,)).fetchone()[0]
+            count = conn.execute(
+                "SELECT COUNT(*) FROM inventory WHERE type=? AND status='available'",
+                (code,),
+            ).fetchone()[0]
             conn.close()
-        bot.reply_to(message, f"✅ Đã nạp <b>{len(items)}</b> mục vào <b>{cat['name']}</b>. Tồn kho hiện tại: <b>{count}</b>", parse_mode="HTML")
+        bot.reply_to(
+            message,
+            f"Da nap <b>{len(items)}</b> muc vao <b>{cat['name']}</b> (Tong ton: <b>{count}</b>)",
+            parse_mode="HTML",
+        )
     else:
-        bot.reply_to(message, "❌ Chưa có danh sách dữ liệu bên dưới lệnh <code>/nap</code>.", parse_mode="HTML")
-@bot.message_handler(commands=['setgia'])
+        bot.reply_to(message, "Chua co du lieu ben duoi lenh /nap.", parse_mode="HTML")
+@bot.message_handler(commands=['setgia', 'set_gia'])
 def admin_set_price(message):
     if message.from_user.id != ADMIN_ID:
         return
@@ -359,11 +460,15 @@ def admin_set_price(message):
                 conn.execute("UPDATE categories SET price = ? WHERE code = ?", (new_price, code))
                 conn.commit()
                 conn.close()
-            bot.reply_to(message, f"✅ Đã cập nhật giá <b>{cat['name']}</b> thành <b>{new_price:,}đ</b>", parse_mode="HTML")
+            bot.reply_to(
+                message,
+                f"Da cap nhat gia <b>{cat['name']}</b> thanh <b>{new_price:,}d</b>",
+                parse_mode="HTML",
+            )
         else:
-            bot.reply_to(message, f"❌ Không tìm thấy mã <code>{code}</code>.", parse_mode="HTML")
+            bot.reply_to(message, f"Khong tim thay ma <code>{code}</code>.", parse_mode="HTML")
     except Exception:
-        bot.reply_to(message, "Cú pháp: <code>/setgia tdata_vn 15000</code>", parse_mode="HTML")
+        bot.reply_to(message, "Cu phap: /setgia tele_vn 15000", parse_mode="HTML")
 
 @bot.message_handler(commands=['cong'])
 def admin_add_balance(message):
@@ -379,10 +484,18 @@ def admin_add_balance(message):
             conn.execute("UPDATE users SET balance = balance + ? WHERE user_id = ?", (amount, target_id))
             conn.commit()
             conn.close()
-        bot.reply_to(message, f"✅ Đã cộng <b>{amount:,}đ</b> cho ID <code>{target_id}</code>", parse_mode="HTML")
-        bot.send_message(target_id, f"💰 Admin đã điều chỉnh số dư của bạn: <b>{amount:+,}đ</b>", parse_mode="HTML")
+        bot.reply_to(
+            message,
+            f"Da cong <b>{amount:,}d</b> cho ID <code>{target_id}</code>",
+            parse_mode="HTML",
+        )
+        bot.send_message(
+            target_id,
+            f"Admin da dieu chinh so du cua ban: <b>{amount:+,}d</b>",
+            parse_mode="HTML",
+        )
     except Exception:
-        bot.reply_to(message, "Cú pháp: <code>/cong 123456789 50000</code>", parse_mode="HTML")
+        bot.reply_to(message, "Cu phap: /cong 123456789 50000", parse_mode="HTML")
 
 @bot.message_handler(commands=['thongke'])
 def admin_stats(message):
@@ -394,14 +507,20 @@ def admin_stats(message):
         total_users = conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]
         stat_lines = []
         for c in cats:
-            avail = conn.execute("SELECT COUNT(*) FROM inventory WHERE type=? AND status='available'", (c["code"],)).fetchone()[0]
-            sold = conn.execute("SELECT COUNT(*) FROM inventory WHERE type=? AND status='sold'", (c["code"],)).fetchone()[0]
-            stat_lines.append(f"• {c['name']}: Còn <b>{avail}</b> | Đã bán <b>{sold}</b>")
+            avail = conn.execute(
+                "SELECT COUNT(*) FROM inventory WHERE type=? AND status='available'",
+                (c["code"],),
+            ).fetchone()[0]
+            sold = conn.execute(
+                "SELECT COUNT(*) FROM inventory WHERE type=? AND status='sold'",
+                (c["code"],),
+            ).fetchone()[0]
+            stat_lines.append(f"- {c['name']}: Con <b>{avail}</b> | Da ban <b>{sold}</b>")
         conn.close()
     text = (
-        f"📊 <b>THỐNG KÊ HỆ THỐNG</b>\n"
-        f"👤 Tổng thành viên: <code>{total_users}</code>\n"
-        f"━━━━━━━━━━━━━━━━━━━━━━\n"
+        f"<b>THONG KE HE THONG</b>\n"
+        f"Tong thanh vien: <code>{total_users}</code>\n"
+        f"----------------------\n"
         + "\n".join(stat_lines)
     )
     bot.reply_to(message, text, parse_mode="HTML")
@@ -417,18 +536,21 @@ def sepay_webhook():
     if "NAP" in content and amount > 0:
         try:
             uid_part = content.split("NAP")[1].split()[0]
-            uid = int(''.join(filter(str.isdigit, uid_part)))
+            uid = int("".join(filter(str.isdigit, uid_part)))
             get_user(uid)
             with db_lock:
                 conn = get_db()
                 exists = conn.execute("SELECT 1 FROM transactions WHERE tx_id = ?", (tx_id,)).fetchone()
                 if not exists:
-                    conn.execute("INSERT INTO transactions (tx_id, type, amount, uid, time) VALUES (?, 'VND', ?, ?, ?)", (tx_id, amount, uid, int(time.time())))
+                    conn.execute(
+                        "INSERT INTO transactions (tx_id, type, amount, uid, time) VALUES (?, 'VND', ?, ?, ?)",
+                        (tx_id, amount, uid, int(time.time())),
+                    )
                     conn.execute("UPDATE users SET balance = balance + ? WHERE user_id = ?", (amount, uid))
                     conn.commit()
                     conn.close()
-                    bot.send_message(uid, f"🎉 Nạp thành công <b>{amount:,}đ</b> qua Ngân hàng!", parse_mode="HTML")
-                    bot.send_message(ADMIN_ID, f"🔔 Khách <code>{uid}</code> vừa nạp <b>{amount:,}đ</b> (Bank).", parse_mode="HTML")
+                    bot.send_message(uid, f"Nap thanh cong <b>{amount:,}d</b> qua Ngan hang!", parse_mode="HTML")
+                    bot.send_message(ADMIN_ID, f"Khach <code>{uid}</code> vua nap <b>{amount:,}d</b> (Bank).", parse_mode="HTML")
                 else:
                     conn.close()
         except Exception as e:
@@ -447,12 +569,23 @@ def process_usdt_deposit(tx_hash, usdt_amount, network):
             uid = u["user_id"]
             if str(uid).endswith(dec_part):
                 vnd_add = int(usdt_amount * USDT_RATE)
-                conn.execute("INSERT INTO transactions (tx_id, type, amount, uid, time) VALUES (?, ?, ?, ?, ?)", (tx_hash, f"USDT_{network}", usdt_amount, uid, int(time.time())))
+                conn.execute(
+                    "INSERT INTO transactions (tx_id, type, amount, uid, time) VALUES (?, ?, ?, ?, ?)",
+                    (tx_hash, f"USDT_{network}", usdt_amount, uid, int(time.time())),
+                )
                 conn.execute("UPDATE users SET balance = balance + ? WHERE user_id = ?", (vnd_add, uid))
                 conn.commit()
                 conn.close()
-                bot.send_message(uid, f"🎉 Nhận <b>{usdt_amount} USDT</b> ({network}) -> Cộng <b>{vnd_add:,}đ</b>!", parse_mode="HTML")
-                bot.send_message(ADMIN_ID, f"🔔 Khách <code>{uid}</code> vừa nạp <b>{usdt_amount} USDT</b> ({network}).", parse_mode="HTML")
+                bot.send_message(
+                    uid,
+                    f"Nhan <b>{usdt_amount} USDT</b> ({network}) -> Cong <b>{vnd_add:,}d</b>!",
+                    parse_mode="HTML",
+                )
+                bot.send_message(
+                    ADMIN_ID,
+                    f"Khach <code>{uid}</code> vua nap <b>{usdt_amount} USDT</b> ({network}).",
+                    parse_mode="HTML",
+                )
                 return
         conn.close()
 
@@ -462,7 +595,11 @@ def scan_usdt_worker():
     while True:
         if BSCSCAN_API_KEY and USDT_BEP20.startswith("0x"):
             try:
-                url = f"https://bscscan.com{bep20_contract}&address={USDT_BEP20}&page=1&offset=10&sort=desc&apikey={BSCSCAN_API_KEY}"
+                url = (
+                    f"https://bscscan.com"
+                    f"&contractaddress={bep20_contract}&address={USDT_BEP20}"
+                    f"&page=1&offset=10&sort=desc&apikey={BSCSCAN_API_KEY}"
+                )
                 res = requests.get(url, timeout=10).json()
                 if res.get("status") == "1":
                     for tx in res["result"]:
@@ -473,7 +610,10 @@ def scan_usdt_worker():
                 print("BEP20 Scan Error:", e)
         if USDT_TRC20.startswith("T"):
             try:
-                url = f"https://trongrid.io{USDT_TRC20}/transactions/trc20?limit=10&contract_address={trc20_contract}"
+                url = (
+                    f"https://trongrid.io{USDT_TRC20}/transactions/trc20"
+                    f"?limit=10&contract_address={trc20_contract}"
+                )
                 headers = {"TRON-PRO-API-KEY": TRONGRID_API_KEY} if TRONGRID_API_KEY else {}
                 res = requests.get(url, headers=headers, timeout=10).json()
                 for tx in res.get("data", []):
@@ -498,7 +638,7 @@ def run_bot_forever():
             bot.infinity_polling(
                 skip_pending=False,
                 timeout=20,
-                long_polling_timeout=20
+                long_polling_timeout=20,
             )
         except Exception as e:
             print("Polling error, retrying in 5s:", e)
@@ -509,4 +649,3 @@ if __name__ == "__main__":
     threading.Thread(target=run_bot_forever, daemon=True).start()
     port = int(os.environ.get("PORT", 10000))
     app.run(host="0.0.0.0", port=port)
-
