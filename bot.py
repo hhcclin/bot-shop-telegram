@@ -53,10 +53,14 @@ def init_db():
         )
         if c.execute("SELECT COUNT(*) FROM categories").fetchone()[0] == 0:
             defaults = [
-                ("tele_vn", "Telegram Viet Nam", 15000),
-                ("tele_us", "Telegram Ngoai", 12000),
-                ("session", "Session Tele", 12000),
-                ("proxy", "Proxy IPv4", 5000),
+                ("tele", "Tài khoản Telegram", 15000),
+                ("session", "Session", 12000),
+                ("proxy", "Proxy", 5000),
+                ("tool_tele", "Tool Telegram", 50000),
+                ("nhom_tele", "Nhóm Telegram", 30000),
+                ("kenh_tele", "Kênh Telegram", 30000),
+                ("vip_tele", "Nâng VIP & Tele VIP Sẵn 1 Tháng", 99000),
+                ("ai_vpn", "AI - Chat Gpt - Capcut - Vpn", 45000),
             ]
             c.executemany("INSERT INTO categories (code, name, price) VALUES (?, ?, ?)", defaults)
         conn.commit()
@@ -89,50 +93,69 @@ def get_user(user_id):
             return {"user_id": user_id, "balance": 0}
         conn.close()
         return dict(row)
+def make_btn(label, callback_data=None, url=None, style=None):
+    kwargs = {}
+    if callback_data is not None:
+        kwargs["callback_data"] = callback_data
+    if url is not None:
+        kwargs["url"] = url
+    if style is not None:
+        kwargs["style"] = style
+    try:
+        return InlineKeyboardButton(label, **kwargs)
+    except TypeError:
+        kwargs.pop("style", None)
+        return InlineKeyboardButton(label, **kwargs)
+
 def build_customer_menu(user_id):
     user = get_user(user_id)
-    cats = get_categories()
-    lines = []
-    markup = InlineKeyboardMarkup(row_width=2)
-    buttons = []
+    cats = {c["code"]: c for c in get_categories()}
 
     with db_lock:
         conn = get_db()
-        for cat in cats:
-            code = cat["code"]
-            stock = conn.execute(
+        stocks = {}
+        for code in cats:
+            stocks[code] = conn.execute(
                 "SELECT COUNT(*) FROM inventory WHERE type=? AND status='available'",
                 (code,),
             ).fetchone()[0]
-            lines.append(
-                f"- <b>{cat['name']}:</b> <code>{cat['price']:,}d</code> <i>(Con: {stock})</i>"
-            )
-            buttons.append(
-                InlineKeyboardButton(
-                    f"{cat['name']} ({stock})", callback_data=f"sel|{code}"
-                )
-            )
         conn.close()
 
-    cat_text = "\n".join(lines) if lines else "<i>Hien chua co san pham nao.</i>"
+    def cat_btn(code, fallback_label, icon="🟡"):
+        c = cats.get(code)
+        title = c["name"] if c else fallback_label
+        stock = stocks.get(code, 0)
+        return make_btn(f"{icon} {title} ({stock})", callback_data=f"sel|{code}")
+
+    markup = InlineKeyboardMarkup()
+    markup.row(cat_btn("tele", "Tài khoản Telegram", "⭐"))
+    markup.row(
+        cat_btn("session", "Session", "🟡"),
+        cat_btn("proxy", "Proxy", "⚡"),
+    )
+    markup.row(
+        cat_btn("tool_tele", "Tool Telegram", "🔧"),
+        make_btn("🌐 Tên miền", url=SUPPORT_URL),
+    )
+    markup.row(
+        cat_btn("nhom_tele", "Nhóm Telegram", "🟡"),
+        cat_btn("kenh_tele", "Kênh Telegram", "🔔"),
+    )
+    markup.row(cat_btn("vip_tele", "Nâng VIP & Tele VIP Sẵn 1 Tháng", "👑"))
+    markup.row(cat_btn("ai_vpn", "AI - Chat Gpt - Capcut - Vpn", "✨"))
+    markup.row(
+        make_btn("💰 Nạp VNĐ / USDT", callback_data="dep_menu"),
+        make_btn("💬 Liên hệ @linhhcc", url=SUPPORT_URL),
+    )
+    markup.row(make_btn("Quay lại", callback_data="refresh_menu", style="danger"))
+
     text = (
-        f"<b>SHOP TAI NGUYEN TU DONG 24/7</b>\n"
-        f"----------------------\n"
-        f"ID khach hang: <code>{user['user_id']}</code>\n"
-        f"So du hien tai: <b>{user['balance']:,}d</b>\n"
-        f"----------------------\n"
-        f"<b>DANH MUC VA TON KHO:</b>\n"
-        f"{cat_text}\n\n"
-        f"<i>Giao hang tu dong ngay sau khi thanh toan.</i>"
-    )
-    if buttons:
-        markup.add(*buttons)
-    markup.add(
-        InlineKeyboardButton("Nap VND / USDT", callback_data="dep_menu"),
-        InlineKeyboardButton("Lam moi", callback_data="refresh_menu"),
-    )
-    markup.add(
-        InlineKeyboardButton("Lien he ho tro (@linhhcc)", url=SUPPORT_URL),
+        f"👑 <b>SẢN PHẨM & DỊCH VỤ</b>\n"
+        f"━━━━━━━━━━━━━━━━━━\n"
+        f"🆔 ID: <code>{user['user_id']}</code>\n"
+        f"💰 Số dư: <b>{user['balance']:,}đ</b>\n"
+        f"━━━━━━━━━━━━━━━━━━\n"
+        f"👇 Chọn danh mục bên dưới:"
     )
     return text, markup
 
