@@ -9,7 +9,7 @@ import telebot
 from telebot.types import InlineKeyboardMarkup, InlineKeyboardButton
 
 # ================= 1. CẤU HÌNH HỆ THỐNG =================
-BOT_TOKEN = os.environ.get("8962985336:AAFAzlc3-5BMnb9CLMd7dK_KWBserQbbs2Q", "").strip()
+BOT_TOKEN = os.environ.get("BOT_TOKEN", "").strip()
 ADMIN_ID = int(os.environ.get("ADMIN_ID", "6273066670"))
 
 BANK_ID = os.environ.get("BANK_ID", "STB")
