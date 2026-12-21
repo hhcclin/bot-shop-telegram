@@ -20,6 +20,11 @@ BSCSCAN_API_KEY = os.environ.get("BSCSCAN_API_KEY", "")
 TRONGRID_API_KEY = os.environ.get("TRONGRID_API_KEY", "")
 USDT_RATE = int(os.environ.get("USDT_RATE", "25500"))
 
+SUPPORT_URL = "https://" + "t.me/" + "linhhcc"
+VIETQR_BASE = "https://" + "img.vietqr.io" + "/image/"
+BSCSCAN_BASE = "https://" + "https://bscscan.com" + "/api"
+TRONGRID_BASE = "https://" + "api.trongrid.io" + "/v1/accounts/"
+
 bot = telebot.TeleBot(BOT_TOKEN)
 app = Flask(__name__)
 db_lock = threading.Lock()
@@ -126,6 +131,9 @@ def build_customer_menu(user_id):
         InlineKeyboardButton("Nap VND / USDT", callback_data="dep_menu"),
         InlineKeyboardButton("Lam moi", callback_data="refresh_menu"),
     )
+    markup.add(
+        InlineKeyboardButton("Lien he ho tro (@linhhcc)", url=SUPPORT_URL),
+    )
     return text, markup
 
 @bot.message_handler(commands=['start', 'menu'])
@@ -155,18 +163,22 @@ def callback_handler(call):
 
     if call.data == "dep_menu":
         markup = InlineKeyboardMarkup(row_width=1)
-    markup.add(
-        InlineKeyboardButton("Nap VND / USDT", callback_data="dep_menu"),
-        InlineKeyboardButton("Lam moi", callback_data="refresh_menu"),
-    )
-    markup.add(
-        InlineKeyboardButton("Lien he ho tro (@linhhcc)", url="https://t.me"),
-    )
-    return text, markup
+        markup.add(
+            InlineKeyboardButton("Chuyen khoan Ngan hang (VietQR 24/7)", callback_data="dep_vnd"),
+            InlineKeyboardButton("Nap USDT (BEP20 / TRC20)", callback_data="dep_usdt"),
+        )
+        bot.send_message(
+            call.message.chat.id,
+            "<b>Chon phuong thuc nap tien tu dong:</b>",
+            reply_markup=markup,
+            parse_mode="HTML",
+        )
+        return
 
     if call.data == "dep_vnd":
         memo = f"NAP{uid}"
-        qr_url = f"https://vietqr.io{BANK_ID}-{BANK_ACC}-compact2.png?addInfo={memo}"
+        qr_url = f"{VIETQR_BASE}{BANK_ID}-{BANK_ACC}-compact2.png?addInfo={memo}"
+        caption = (
             f"<b>NAP TIEN NGAN HANG TU DONG</b>\n"
             f"- Ngan hang: <code>{BANK_ID}</code>\n"
             f"- So tai khoan: <code>{BANK_ACC}</code>\n"
@@ -592,7 +604,7 @@ def scan_usdt_worker():
         if BSCSCAN_API_KEY and USDT_BEP20.startswith("0x"):
             try:
                 url = (
-                    f"https://bscscan.com"
+                    f"{BSCSCAN_BASE}?module=account&action=tokentx"
                     f"&contractaddress={bep20_contract}&address={USDT_BEP20}"
                     f"&page=1&offset=10&sort=desc&apikey={BSCSCAN_API_KEY}"
                 )
@@ -607,7 +619,7 @@ def scan_usdt_worker():
         if USDT_TRC20.startswith("T"):
             try:
                 url = (
-                    f"https://trongrid.io{USDT_TRC20}/transactions/trc20"
+                    f"{TRONGRID_BASE}{USDT_TRC20}/transactions/trc20"
                     f"?limit=10&contract_address={trc20_contract}"
                 )
                 headers = {"TRON-PRO-API-KEY": TRONGRID_API_KEY} if TRONGRID_API_KEY else {}
