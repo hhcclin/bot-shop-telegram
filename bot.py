@@ -29,6 +29,103 @@ bot = telebot.TeleBot(BOT_TOKEN)
 app = Flask(__name__)
 db_lock = threading.Lock()
 ADMIN_UPLOAD_MODE = ""
+SUPPLIER_BASE = os.environ.get("SUPPLIER_BASE", "").rstrip("/")
+SUPPLIER_API_KEY = os.environ.get("SUPPLIER_API_KEY", "").strip()
+MARKUP_MODE = os.environ.get("MARKUP_MODE", "percent").strip().lower()
+MARKUP_VALUE = float(os.environ.get("MARKUP_VALUE", "20"))
+
+def calc_sell_price(base_price):
+    base_price = int(float(base_price))
+    if MARKUP_MODE == "fixed":
+        return base_price + int(MARKUP_VALUE)
+    raw = base_price * (1.0 + MARKUP_VALUE / 100.0)
+    return int(round(raw / 500.0) * 500)
+
+def supplier_get_balance():
+    if not (SUPPLIER_BASE and SUPPLIER_API_KEY):
+        return None
+    try:
+        res = requests.get(
+            f"{SUPPLIER_BASE}/profile.php",
+            params={"api_key": SUPPLIER_API_KEY},
+            timeout=10,
+        ).json()
+        data = res.get("data", res)
+        for key in ("money", "balance", "coin", "amount"):
+            if key in data:
+                return int(float(str(data[key]).replace(",", "")))
+    except Exception as e:
+        print("Supplier balance error:", e)
+    return None
+
+def supplier_get_products():
+    if not (SUPPLIER_BASE and SUPPLIER_API_KEY):
+        return []
+    try:
+        res = requests.get(
+            f"{SUPPLIER_BASE}/products.php",
+            params={"api_key": SUPPLIER_API_KEY},
+            timeout=12,
+        ).json()
+    except Exception as e:
+        print("Supplier products error:", e)
+        return []
+
+    raw_items = []
+    if isinstance(res, list):
+        raw_items = res
+    elif isinstance(res, dict):
+        cats = res.get("categories") or res.get("data") or res.get("products") or []
+        if isinstance(cats, list):
+            for entry in cats:
+                if isinstance(entry, dict) and isinstance(entry.get("products"), list):
+                    raw_items.extend(entry["products"])
+                elif isinstance(entry, dict):
+                    raw_items.append(entry)
+
+    result = []
+    for p in raw_items:
+        pid = str(p.get("id") or p.get("product_id") or "").strip()
+        if not pid:
+            continue
+        base_price = int(float(str(p.get("price", 0)).replace(",", "")))
+        stock = int(float(str(p.get("amount", p.get("stock", 0)))))
+        result.append({
+            "id": pid,
+            "name": str(p.get("name") or p.get("title") or f"SP #{pid}"),
+            "base_price": base_price,
+            "sell_price": calc_sell_price(base_price),
+            "stock": stock,
+        })
+    return result
+
+def supplier_buy(product_id, qty):
+    try:
+        res = requests.post(
+            f"{SUPPLIER_BASE}/buy_product",
+            data={
+                "action": "buyProduct",
+                "id": str(product_id),
+                "amount": int(qty),
+                "api_key": SUPPLIER_API_KEY,
+            },
+            timeout=20,
+        ).json()
+    except Exception as e:
+        return False, [], f"Loi ket noi API: {e}"
+
+    status = str(res.get("status", "")).lower()
+    if status not in ("success", "true", "1", "ok"):
+        return False, [], str(res.get("msg") or res.get("message") or "Kho nguon tu choi don")
+
+    data = res.get("data") or res.get("accounts") or []
+    if isinstance(data, str):
+        items = [x.strip() for x in data.splitlines() if x.strip()]
+    elif isinstance(data, list):
+        items = [str(x).strip() for x in data if str(x).strip()]
+    else:
+        items = []
+    return (len(items) > 0), items, ""
 
 def get_db():
     conn = sqlite3.connect("shop_bot.db", check_same_thread=False)
@@ -253,6 +350,57 @@ def callback_handler(call):
             f"San pham: <b>{cat['name']}</b> (Ton kho: <code>{stock}</code>)\n"
             f"Don gia: <code>{cat['price']:,}d</code>\nChon so luong muon mua:",
             reply_markup=markup,
+            parse_mode="HTML",
+        )
+        return
+    if call.data.startswith("apibuy|"):
+        _, pid, qty_str = call.data.split("|")
+        qty = int(qty_str)
+        target = next((x for x in supplier_get_products() if x["id"] == pid), None)
+        if not target or target["stock"] < qty:
+            bot.answer_callback_query(call.id, "San pham tam het hang o kho nguon!", show_alert=True)
+            return
+
+        src_bal = supplier_get_balance()
+        need_cost = target["base_price"] * qty
+        if src_bal is not None and src_bal < need_cost:
+            bot.answer_callback_query(call.id, "Kho tam bao tri, vui long thu lai sau!", show_alert=True)
+            bot.send_message(
+                ADMIN_ID,
+                f"Canh bao: Vi nguon con {src_bal:,}d, khong du mua don {need_cost:,}d (SP #{pid}).",
+            )
+            return
+
+        total_sell = target["sell_price"] * qty
+        if user["balance"] < total_sell:
+            bot.answer_callback_query(
+                call.id,
+                f"Thieu {total_sell - user['balance']:,}d! Vui long nap them.",
+                show_alert=True,
+            )
+            return
+
+        with db_lock:
+            conn = get_db()
+            conn.execute("UPDATE users SET balance = balance - ? WHERE user_id = ?", (total_sell, uid))
+            conn.commit()
+            conn.close()
+
+        ok, delivered, err = supplier_buy(pid, qty)
+        if not ok:
+            with db_lock:
+                conn = get_db()
+                conn.execute("UPDATE users SET balance = balance + ? WHERE user_id = ?", (total_sell, uid))
+                conn.commit()
+                conn.close()
+            bot.send_message(call.message.chat.id, "Don hang khong thanh cong, da hoan 100% so du.")
+            bot.send_message(ADMIN_ID, f"Loi mua API SP #{pid}: {err}")
+            return
+
+        raw_text = "\n".join(delivered)
+        bot.send_message(
+            call.message.chat.id,
+            f"<b>GIAO HANG THANH CONG ({len(delivered)}):</b>\n<pre>{raw_text}</pre>",
             parse_mode="HTML",
         )
         return
@@ -555,6 +703,30 @@ def admin_stats(message):
         + "\n".join(stat_lines)
     )
     bot.reply_to(message, text, parse_mode="HTML")
+@bot.message_handler(commands=['kho_api'])
+def cmd_supplier_list(message):
+    items = supplier_get_products()
+    if not items:
+        bot.reply_to(message, "Chua lay duoc danh sach tu kho API (kiem tra SUPPLIER_API_KEY / log Render).")
+        return
+    markup = InlineKeyboardMarkup(row_width=1)
+    lines = ["<b>DANH SACH KHO TU DONG (API)</b>"]
+    for p in items[:12]:
+        lines.append(
+            f"- <b>{p['name']}</b>: <code>{p['sell_price']:,}d</code> <i>(Con: {p['stock']})</i>"
+        )
+        if p["stock"] > 0:
+            markup.add(
+                InlineKeyboardButton(
+                    f"Mua 1 {p['name']} - {p['sell_price']:,}d",
+                    callback_data=f"apibuy|{p['id']}|1",
+                )
+            )
+    if message.from_user.id == ADMIN_ID:
+        bal = supplier_get_balance()
+        if bal is not None:
+            lines.append(f"\n<i>[Admin] So du vi nguon: {bal:,}d</i>")
+    bot.send_message(message.chat.id, "\n".join(lines), reply_markup=markup, parse_mode="HTML")
 
 @app.route('/webhook/sepay', methods=['POST'])
 def sepay_webhook():
