@@ -8,21 +8,19 @@ import telebot
 from telebot.types import InlineKeyboardMarkup, InlineKeyboardButton
 from pymongo import MongoClient
 
-# ================= 1. CẤU HÌNH HỆ THỐNG (LẤY TỪ RENDER ENV) =================
-BOT_TOKEN = os.environ.get("BOT_TOKEN", "7853424419:AAG4K8hnKo8Bpp3hRaQ4HxXtcmsKpUtlDq8")
-MONGO_URI = os.environ.get("MONGO_URI", "DIEN_LINK_MONGODB_ATLAS")
-ADMIN_ID = int(os.environ.get("ADMIN_ID", "linhhcc"))  # Thay bằng ID Telegram của bạn
+# ================= 1. CẤU HÌNH HỆ THỐNG =================
+BOT_TOKEN = os.environ.get("BOT_TOKEN", "8962985336:AAFAzlc3-5BMnb9CLMd7dK_KWBserQbbs2Q")
+MONGO_URI = os.environ.get("MONGO_URI", "mongodb://hhcclin_db_user:Newpass88@ac-9dkmvui-shard-00-00.0fx2ycd.mongodb.net:27017,ac-9dkmvui-shard-00-01.0fx2ycd.mongodb.net:27017,ac-9dkmvui-shard-00-02.0fx2ycd.mongodb.net:27017/?ssl=true&replicaSet=atlas-upsof4-shard-0&authSource=admin")
+ADMIN_ID = int(os.environ.get("ADMIN_ID", "6273066670"))
 
-# Cấu hình Ngân hàng VN (VietQR + SePay)
-BANK_ID = os.environ.get("BANK_ID", "STB")              # VD: MB, VCB, TCB, ACB, VPB
-BANK_ACC = os.environ.get("BANK_ACC", "911995")    # Số tài khoản nhận tiền
+BANK_ID = os.environ.get("BANK_ID", "STB")
+BANK_ACC = os.environ.get("BANK_ACC", "911995")
 
-# Cấu hình Ví Crypto (USDT)
-USDT_BEP20 = os.environ.get("USDT_BEP20", "0xDiaChiViBEP20CuaBan")
-USDT_TRC20 = os.environ.get("USDT_TRC20", "TDiaChiViTRC20CuaBan")
+USDT_ERC20 = os.environ.get("USDT_ERC20", "0xb96f87c978bdeccf5d3fff78ceb3ae3fd72454dc")
+USDT_TRC20 = os.environ.get("USDT_TRC20", "TPcCDtF52x1S6yKrw8zdSWNxHdfHKFziMh")
 BSCSCAN_API_KEY = os.environ.get("BSCSCAN_API_KEY", "")
 TRONGRID_API_KEY = os.environ.get("TRONGRID_API_KEY", "")
-USDT_RATE = int(os.environ.get("USDT_RATE", "25500"))  # 1 USDT = 25,500 VNĐ
+USDT_RATE = int(os.environ.get("USDT_RATE", "25500"))
 
 bot = telebot.TeleBot(BOT_TOKEN)
 app = Flask(__name__)
@@ -35,7 +33,7 @@ inv_col = db["inventory"]
 tx_col = db["transactions"]
 config_col = db["config"]
 
-# Khởi tạo giá mặc định nếu chưa có trong DB
+
 def init_prices():
     if not config_col.find_one({"_id": "prices"}):
         config_col.insert_one({
@@ -45,10 +43,13 @@ def init_prices():
             "proxy": 5000
         })
 
+
 init_prices()
+
 
 def get_prices():
     return config_col.find_one({"_id": "prices"})
+
 
 def get_user(user_id):
     user = users_col.find_one({"user_id": user_id})
@@ -56,6 +57,7 @@ def get_user(user_id):
         user = {"user_id": user_id, "balance": 0}
         users_col.insert_one(user)
     return user
+
 
 # ================= 2. MENU KHÁCH HÀNG =================
 @bot.message_handler(commands=['start'])
@@ -68,15 +70,15 @@ def start_cmd(message):
     c_proxy = inv_col.count_documents({"type": "proxy", "status": "available"})
 
     text = (
-        f"🛒 **HỆ THỐNG BÁN TÀI NGUYÊN TỰ ĐỘNG**\n"
+        f"🛒 <b>HỆ THỐNG BÁN TÀI NGUYÊN TỰ ĐỘNG</b>\n"
         f"━━━━━━━━━━━━━━━━━━━━━━\n"
-        f"👤 ID: `{user['user_id']}`\n"
-        f"💰 Số dư: **{user['balance']:,}đ**\n"
+        f"👤 ID: <code>{user['user_id']}</code>\n"
+        f"💰 Số dư: <b>{user['balance']:,}đ</b>\n"
         f"━━━━━━━━━━━━━━━━━━━━━━\n"
-        f"📦 **BẢNG GIÁ & TỒN KHO:**\n"
-        f"• 📁 **Tdata:** `{prices['tdata']:,}đ` _(Còn: {c_tdata})_\n"
-        f"• 📄 **Session:** `{prices['session']:,}đ` _(Còn: {c_session})_\n"
-        f"• 🌐 **Proxy:** `{prices['proxy']:,}đ` _(Còn: {c_proxy})_\n"
+        f"📦 <b>BẢNG GIÁ & TỒN KHO:</b>\n"
+        f"• 📁 <b>Tdata:</b> <code>{prices['tdata']:,}đ</code> <i>(Còn: {c_tdata})</i>\n"
+        f"• 📄 <b>Session:</b> <code>{prices['session']:,}đ</code> <i>(Còn: {c_session})</i>\n"
+        f"• 🌐 <b>Proxy:</b> <code>{prices['proxy']:,}đ</code> <i>(Còn: {c_proxy})</i>\n"
     )
 
     markup = InlineKeyboardMarkup(row_width=2)
@@ -86,55 +88,51 @@ def start_cmd(message):
         InlineKeyboardButton("🌐 Mua Proxy", callback_data="sel_proxy"),
         InlineKeyboardButton("💳 Nạp VNĐ / USDT", callback_data="dep_menu")
     )
-    bot.send_message(message.chat.id, text, reply_markup=markup, parse_mode="Markdown")
+    bot.send_message(message.chat.id, text, reply_markup=markup, parse_mode="HTML")
 
-# ================= 3. XỬ LÝ NÚT BẤM (MUA HÀNG & NẠP TIỀN) =================
+
+# ================= 3. XỬ LÝ NÚT BẤM =================
 @bot.callback_query_handler(func=lambda call: True)
 def callback_handler(call):
     uid = call.from_user.id
     user = get_user(uid)
     prices = get_prices()
 
-    # Menu chọn cổng nạp
     if call.data == "dep_menu":
         markup = InlineKeyboardMarkup(row_width=1)
         markup.add(
             InlineKeyboardButton("🏦 Chuyển khoản Ngân hàng (VietQR 24/7)", callback_data="dep_vnd"),
             InlineKeyboardButton("₮ Nạp USDT (Mạng BEP20 / TRC20)", callback_data="dep_usdt")
         )
-        bot.send_message(call.message.chat.id, "💳 **Chọn phương thức nạp tiền tự động:**", reply_markup=markup, parse_mode="Markdown")
+        bot.send_message(call.message.chat.id, "💳 <b>Chọn phương thức nạp tiền tự động:</b>", reply_markup=markup, parse_mode="HTML")
 
-    # Nạp VNĐ qua VietQR
     elif call.data == "dep_vnd":
         memo = f"NAP{uid}"
         qr_url = f"https://vietqr.io{BANK_ID}-{BANK_ACC}-compact2.png?addInfo={memo}"
         caption = (
-            f"🏦 **NẠP TIỀN NGÂN HÀNG TỰ ĐỘNG**\n"
-            f"• Ngân hàng: `{BANK_ID}`\n"
-            f"• Số tài khoản: `{BANK_ACC}`\n"
-            f"• Nội dung bắt buộc: `{memo}`\n\n"
-            f"⚡ _Hệ thống tự động cộng tiền sau 10 giây khi chuyển đúng nội dung._"
+            f"🏦 <b>NẠP TIỀN NGÂN HÀNG TỰ ĐỘNG</b>\n"
+            f"• Ngân hàng: <code>{BANK_ID}</code>\n"
+            f"• Số tài khoản: <code>{BANK_ACC}</code>\n"
+            f"• Nội dung bắt buộc: <code>{memo}</code>\n\n"
+            f"⚡ <i>Hệ thống tự động cộng tiền sau 10 giây khi chuyển đúng nội dung.</i>"
         )
-        bot.send_photo(call.message.chat.id, qr_url, caption=caption, parse_mode="Markdown")
+        bot.send_photo(call.message.chat.id, qr_url, caption=caption, parse_mode="HTML")
 
-    # Nạp USDT BEP20 / TRC20
     elif call.data == "dep_usdt":
-        # Lấy 3 số cuối của User ID làm mã lẻ định danh
         unique_dec = str(uid)[-3:].zfill(3)
         text = (
-            f"₮ **NẠP USDT TỰ ĐỘNG (1 USDT = {USDT_RATE:,}đ)**\n"
+            f"₮ <b>NẠP USDT TỰ ĐỘNG (1 USDT = {USDT_RATE:,}đ)</b>\n"
             f"━━━━━━━━━━━━━━━━━━━━━━\n"
-            f"🔸 **Mạng BEP20 (BSC):**\n`{USDT_BEP20}`\n\n"
-            f"🔸 **Mạng TRC20 (TRON):**\n`{USDT_TRC20}`\n"
+            f"🔸 <b>Mạng BEP20 (BSC):</b>\n<code>{USDT_BEP20}</code>\n\n"
+            f"🔸 <b>Mạng TRC20 (TRON):</b>\n<code>{USDT_TRC20}</code>\n"
             f"━━━━━━━━━━━━━━━━━━━━━━\n"
-            f"⚠️ **QUY TẮC NHẬN DIỆN TỰ ĐỘNG:**\n"
-            f"Vui lòng chuyển số tiền có đuôi thập phân là **`.{unique_dec}`**\n"
-            f"👉 Ví dụ nạp 10 USDT hãy chuyển: **`10.{unique_dec}` USDT**\n"
-            f"⚡ _Tự động cộng tiền sau 30 - 60 giây._"
+            f"⚠️ <b>QUY TẮC NHẬN DIỆN TỰ ĐỘNG:</b>\n"
+            f"Vui lòng chuyển số tiền có đuôi thập phân là <b>.{unique_dec}</b>\n"
+            f"👉 Ví dụ nạp 10 USDT hãy chuyển: <b>10.{unique_dec} USDT</b>\n"
+            f"⚡ <i>Tự động cộng tiền sau 30 - 60 giây.</i>"
         )
-        bot.send_message(call.message.chat.id, text, parse_mode="Markdown")
+        bot.send_message(call.message.chat.id, text, parse_mode="HTML")
 
-    # Chọn số lượng mua
     elif call.data.startswith("sel_"):
         itype = call.data.split("_")[1]
         stock = inv_col.count_documents({"type": itype, "status": "available"})
@@ -152,12 +150,11 @@ def callback_handler(call):
         )
         bot.send_message(
             call.message.chat.id,
-            f"📦 Sản phẩm: **{itype.upper()}** (Tồn kho: `{stock}`)\nĐơn giá: `{prices[itype]:,}đ`\nChọn số lượng muốn mua:",
+            f"📦 Sản phẩm: <b>{itype.upper()}</b> (Tồn kho: <code>{stock}</code>)\nĐơn giá: <code>{prices[itype]:,}đ</code>\nChọn số lượng muốn mua:",
             reply_markup=markup,
-            parse_mode="Markdown"
+            parse_mode="HTML"
         )
 
-    # Thực hiện giao dịch mua hàng
     elif call.data.startswith("buy_"):
         _, itype, qty_str = call.data.split("_")
         qty = int(qty_str)
@@ -173,7 +170,6 @@ def callback_handler(call):
             bot.answer_callback_query(call.id, f"❌ Kho chỉ còn {len(items)} cái!", show_alert=True)
             return
 
-        # Trừ tiền và đánh dấu đã bán
         users_col.update_one({"user_id": uid}, {"$inc": {"balance": -total_cost}})
         item_ids = [x["_id"] for x in items]
         inv_col.update_many(
@@ -181,7 +177,7 @@ def callback_handler(call):
             {"$set": {"status": "sold", "buyer_id": uid, "sold_at": int(time.time())}}
         )
 
-        bot.send_message(call.message.chat.id, f"✅ Mua thành công **{qty} {itype.upper()}** (-{total_cost:,}đ). Đang xuất hàng...", parse_mode="Markdown")
+        bot.send_message(call.message.chat.id, f"✅ Mua thành công <b>{qty} {itype.upper()}</b> (-{total_cost:,}đ). Đang xuất hàng...", parse_mode="HTML")
 
         if itype in ["tdata", "session"]:
             for item in items:
@@ -190,12 +186,12 @@ def callback_handler(call):
         elif itype == "proxy":
             proxy_text = "\n".join([x["data"] for x in items])
             if qty <= 15:
-                bot.send_message(call.message.chat.id, f"🌐 **DANH SÁCH PROXY ({qty} cái):**\n```\n{proxy_text}\n```", parse_mode="Markdown")
+                bot.send_message(call.message.chat.id, f"🌐 <b>DANH SÁCH PROXY ({qty} cái):</b>\n<pre>{proxy_text}</pre>", parse_mode="HTML")
             else:
-                # Nếu mua > 15 proxy, xuất ra file .txt cho gọn
                 file_obj = io.BytesIO(proxy_text.encode('utf-8'))
                 file_obj.name = f"Proxy_{qty}pcs_{uid}.txt"
                 bot.send_document(call.message.chat.id, file_obj, caption=f"🌐 File chứa {qty} Proxy của bạn.")
+
 
 # ================= 4. BẢNG ĐIỀU KHIỂN ADMIN =================
 @bot.message_handler(commands=['admin'])
@@ -203,19 +199,20 @@ def admin_help(message):
     if message.from_user.id != ADMIN_ID:
         return
     text = (
-        "🛠 **LỆNH QUẢN TRỊ VIÊN (ADMIN):**\n\n"
-        "1️⃣ **Nạp Tdata / Session:**\n"
-        "Gửi file `.zip`/`.rar` cho bot kèm mô tả (caption) là `#tdata` hoặc `#session`\n\n"
-        "2️⃣ **Nạp Proxy hàng loạt:**\n"
-        "`/nap_proxy`\n`ip:port:user:pass`\n`ip:port:user:pass`\n\n"
-        "3️⃣ **Đổi giá sản phẩm:**\n"
-        "`/setgia tdata 15000` (hoặc `session`, `proxy`)\n\n"
-        "4️⃣ **Cộng/trừ tiền khách:**\n"
-        "`/cong 123456789 50000` (dùng số âm để trừ)\n\n"
-        "5️⃣ **Thống kê doanh thu & kho:**\n"
-        "`/thongke`"
+        "🛠 <b>LỆNH QUẢN TRỊ VIÊN (ADMIN):</b>\n\n"
+        "1️⃣ <b>Nạp Tdata / Session:</b>\n"
+        "Gửi file .zip/.rar cho bot kèm mô tả (caption) là <code>#tdata</code> hoặc <code>#session</code>\n\n"
+        "2️⃣ <b>Nạp Proxy hàng loạt:</b>\n"
+        "<code>/nap_proxy</code>\n<code>ip:port:user:pass</code>\n<code>ip:port:user:pass</code>\n\n"
+        "3️⃣ <b>Đổi giá sản phẩm:</b>\n"
+        "<code>/setgia tdata 15000</code> (hoặc session, proxy)\n\n"
+        "4️⃣ <b>Cộng/trừ tiền khách:</b>\n"
+        "<code>/cong 123456789 50000</code> (dùng số âm để trừ)\n\n"
+        "5️⃣ <b>Thống kê doanh thu & kho:</b>\n"
+        "<code>/thongke</code>"
     )
-    bot.reply_to(message, text, parse_mode="Markdown")
+    bot.reply_to(message, text, parse_mode="HTML")
+
 
 @bot.message_handler(content_types=['document'])
 def admin_upload_doc(message):
@@ -231,7 +228,8 @@ def admin_upload_doc(message):
             "added_at": int(time.time())
         })
         count = inv_col.count_documents({"type": itype, "status": "available"})
-        bot.reply_to(message, f"✅ Đã nạp 1 `{itype}`. Tồn kho hiện tại: **{count}**", parse_mode="Markdown")
+        bot.reply_to(message, f"✅ Đã nạp 1 <code>{itype}</code>. Tồn kho hiện tại: <b>{count}</b>", parse_mode="HTML")
+
 
 @bot.message_handler(commands=['nap_proxy'])
 def admin_upload_proxy(message):
@@ -369,13 +367,17 @@ def scan_usdt_worker():
         time.sleep(25)
 
 
-@app.route('/')
-def keep_alive():
-    return "Shop Bot is running 24/7!", 200
-
+@app.route('/' + BOT_TOKEN, methods=['POST'])
+def getMessage():
+    json_string = request.get_data().decode('utf-8')
+    update = telebot.types.Update.de_json(json_string)
+    bot.process_new_updates([update])
+    return "!", 200
 
 if __name__ == "__main__":
     threading.Thread(target=scan_usdt_worker, daemon=True).start()
-    threading.Thread(target=lambda: bot.infinity_polling(skip_pending=True), daemon=True).start()
+    bot.remove_webhook()
+    time.sleep(1)
+    bot.set_webhook(url="https://onrender.com" + BOT_TOKEN)
     port = int(os.environ.get("PORT", 10000))
     app.run(host="0.0.0.0", port=port)
