@@ -433,47 +433,49 @@ def callback_handler(call):
                 reply_markup=markup,
                 parse_mode="HTML",
             )
-        except Exception:
-            pass
+        except Exception as e:
+            print("apipage edit error:", e)
         bot.answer_callback_query(call.id)
         return
 
     if call.data.startswith("apicat|"):
-        _, cat_idx_str, sub_page_str = call.data.split("|")
-        cat_idx = int(cat_idx_str)
-        sub_page = int(sub_page_str)
-        items = supplier_get_products(only_in_stock=True)
-        cat_names = list(dict.fromkeys([p.get("category") or "Khác" for p in items]))
-        if cat_idx >= len(cat_names):
-            bot.answer_callback_query(call.id, "Danh mục vừa thay đổi, vui lòng mở lại!", show_alert=True)
-            return
-        chosen = cat_names[cat_idx]
-        filtered = [p for p in items if (p.get("category") or "Khác") == chosen]
-        total_pages = max(1, (len(filtered) + API_PAGE_SIZE - 1) // API_PAGE_SIZE)
-        sub_page = max(0, min(sub_page, total_pages - 1))
-        chunk = filtered[sub_page * API_PAGE_SIZE : (sub_page + 1) * API_PAGE_SIZE]
-
-        markup = InlineKeyboardMarkup()
-        for p in chunk:
-            label = p["name"][:26] + ("…" if len(p["name"]) > 26 else "")
-            markup.row(
-                make_btn(
-                    f"🟡 {label} • {p['sell_price']:,}đ ({p['stock']})",
-                    callback_data=f"apibuy|{p['id']}|1",
-                )
-            )
-        if total_pages > 1:
-            nav = []
-            if sub_page > 0:
-                nav.append(make_btn("⬅️ Trước", callback_data=f"apicat|{cat_idx}|{sub_page - 1}"))
-            if sub_page + 1 < total_pages:
-                nav.append(make_btn("Sau ➡️", callback_data=f"apicat|{cat_idx}|{sub_page + 1}"))
-            if nav:
-                markup.row(*nav)
-        markup.row(make_btn("Quay lại", callback_data="apipage|0", style="danger"))
-
-        text = f"👑 <b>{chosen}</b>\n\nChọn sản phẩm:"
+        bot.answer_callback_query(call.id, "Đang tải sản phẩm...")
         try:
+            _, cat_idx_str, sub_page_str = call.data.split("|")
+            cat_idx = int(cat_idx_str)
+            sub_page = int(sub_page_str)
+            per_page = 8
+            items = supplier_get_products(only_in_stock=True)
+            cat_names = list(dict.fromkeys([p.get("category") or "Khác" for p in items]))
+            if cat_idx >= len(cat_names):
+                bot.send_message(call.message.chat.id, "Danh mục vừa thay đổi, vui lòng gõ lại /kho_api.")
+                return
+            chosen = cat_names[cat_idx]
+            filtered = [p for p in items if (p.get("category") or "Khác") == chosen]
+            total_pages = max(1, (len(filtered) + per_page - 1) // per_page)
+            sub_page = max(0, min(sub_page, total_pages - 1))
+            chunk = filtered[sub_page * per_page : (sub_page + 1) * per_page]
+
+            markup = InlineKeyboardMarkup()
+            for p in chunk:
+                label = p["name"][:26] + ("…" if len(p["name"]) > 26 else "")
+                markup.row(
+                    make_btn(
+                        f"🟡 {label} • {p['sell_price']:,}đ ({p['stock']})",
+                        callback_data=f"apibuy|{p['id']}|1",
+                    )
+                )
+            if total_pages > 1:
+                nav = []
+                if sub_page > 0:
+                    nav.append(make_btn("⬅️ Trước", callback_data=f"apicat|{cat_idx}|{sub_page - 1}"))
+                if sub_page + 1 < total_pages:
+                    nav.append(make_btn("Sau ➡️", callback_data=f"apicat|{cat_idx}|{sub_page + 1}"))
+                if nav:
+                    markup.row(*nav)
+            markup.row(make_btn("Quay lại", callback_data="apipage|0", style="danger"))
+
+            text = f"👑 <b>{chosen}</b>\n\nChọn sản phẩm:"
             bot.edit_message_text(
                 text,
                 chat_id=call.message.chat.id,
@@ -481,9 +483,9 @@ def callback_handler(call):
                 reply_markup=markup,
                 parse_mode="HTML",
             )
-        except Exception:
-            pass
-        bot.answer_callback_query(call.id)
+        except Exception as e:
+            print("apicat error:", e)
+            bot.send_message(call.message.chat.id, f"Lỗi mở danh mục: {e}")
         return
 
     if call.data.startswith("apibuy|"):
