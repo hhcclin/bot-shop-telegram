@@ -12,7 +12,7 @@ BOT_TOKEN = os.environ.get("BOT_TOKEN", "").strip()
 ADMIN_ID = int(os.environ.get("ADMIN_ID", "6273066670"))
 
 BANK_ID = os.environ.get("BANK_ID", "STB")
-BANK_ACC = os.environ.get("BANK_ACC", "911995")
+BANK_ACC = os.environ.get("BANK_ACC", "071020259999")
 
 USDT_BEP20 = os.environ.get("USDT_BEP20", "0x8b96f87c970bdecct5d3fff70ceb3ae1fd72454dc")
 USDT_TRC20 = os.environ.get("USDT_TRC20", "TPeCDtF52x1S6yErw8rdSWNvhdFhKtzinh")
