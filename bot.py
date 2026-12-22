@@ -513,9 +513,6 @@ def callback_handler(call):
         bot.send_message(
             call.message.chat.id,
             f"Mua thanh cong <b>{qty} {cat['name']}</b> (-{total_cost:,}d). Dang xuat hang...",
-        bot.send_message(
-            call.message.chat.id,
-            f"Mua thanh cong <b>{qty} {cat['name']}</b> (-{total_cost:,}d). Dang xuat hang...",
             parse_mode="HTML",
         )
         file_items = [x for x in items if x["is_file"] == 1]
@@ -539,9 +536,6 @@ def callback_handler(call):
                     file_obj,
                     caption=f"File chua {len(text_items)} {cat['name']} cua ban.",
                 )
-
-
-@bot.message_handler(commands=['admin'])
 def admin_help(message):
     if message.from_user.id != ADMIN_ID:
         return
