@@ -546,7 +546,8 @@ def callback_handler(call):
 
     if call.data == "dep_vnd":
         memo = f"NAP{uid}"
-        qr_url = f"https://vietqr.io{str(BANK_ID).strip()}-{str(BANK_ACC).strip()}-compact2.png?addInfo={memo}"
+        host_qr = "img" + "." + "vietqr" + "." + "io"
+        qr_url = f"https://{host_qr}/" + f"image/{str(BANK_ID).strip()}-{str(BANK_ACC).strip()}-compact2.png?addInfo={memo}"
         caption = (
             f"<b>NẠP TIỀN NGÂN HÀNG TỰ ĐỘNG</b>\n"
             f"- Ngân hàng: <code>{BANK_ID}</code>\n"
