@@ -316,6 +316,42 @@ def build_api_catalog_view(page=0, is_admin=False):
         if bal is not None:
             text += f"\n<i>[Ví nguồn: {bal:,}đ]</i>"
     return text, markup
+@bot.message_handler(commands=['loai_api'])
+def admin_count_api_groups(message):
+    if message.from_user.id != ADMIN_ID:
+        return
+    items = supplier_get_products(only_in_stock=True, force_refresh=True)
+    if not items:
+        bot.reply_to(message, "Kho API hiện chưa trả về sản phẩm còn hàng.")
+        return
+
+    rules = [
+        ("TikTok", ("tiktok", "tik tok")),
+        ("Telegram", ("telegram", "tele ", "tdata", "session")),
+        ("Instagram", ("instagram", "insta", "ig ")),
+        ("Facebook / Via", ("facebook", "via ", "clone fb", "bm ")),
+        ("Gmail / Google", ("gmail", "google", "gg ")),
+        ("Hotmail / Outlook", ("hotmail", "outlook", "live mail")),
+        ("Shopee / Sàn TMĐT", ("shopee", "lazada", "tiki")),
+        ("AI / VPN / Giải trí", ("chatgpt", "openai", "capcut", "canva", "netflix", "youtube", "vpn")),
+    ]
+
+    grouped = {}
+    for p in items:
+        haystack = (p.get("category", "") + " " + p.get("name", "")).lower()
+        matched_group = None
+        for label, kws in rules:
+            if any(k in haystack for k in kws):
+                matched_group = label
+                break
+        if not matched_group:
+            matched_group = f"Khác ({p.get('category') or 'Chưa phân loại'})"
+        grouped[matched_group] = grouped.get(matched_group, 0) + 1
+
+    lines = [f"<b>TỔNG HỢP {len(grouped)} LOẠI TÀI NGUYÊN ({len(items)} MÓN CÒN HÀNG)</b>"]
+    for idx, (label, count) in enumerate(sorted(grouped.items(), key=lambda x: -x[1]), start=1):
+        lines.append(f"{idx}. <b>{label}</b>: {count} mặt hàng")
+    bot.reply_to(message, "\n".join(lines), parse_mode="HTML")
 
 @bot.message_handler(commands=['kho_api'])
 def cmd_supplier_list(message):
@@ -324,6 +360,43 @@ def cmd_supplier_list(message):
         bot.reply_to(message, "Chưa lấy được sản phẩm còn hàng từ kho API (kiểm tra SUPPLIER_API_KEY / log Render).")
         return
     bot.send_message(message.chat.id, text, reply_markup=markup, parse_mode="HTML")
+@bot.message_handler(commands=['loai_api'])
+def admin_count_api_groups(message):
+    if message.from_user.id != ADMIN_ID:
+        return
+    items = supplier_get_products(only_in_stock=True, force_refresh=True)
+    if not items:
+        bot.reply_to(message, "Kho API hiện chưa trả về sản phẩm còn hàng.")
+        return
+
+    rules = [
+        ("TikTok", ("tiktok", "tik tok")),
+        ("Telegram", ("telegram", "tele ", "tdata", "session")),
+        ("Instagram", ("instagram", "insta", "ig ")),
+        ("Facebook / Via", ("facebook", "via ", "clone fb", "bm ")),
+        ("Gmail / Google", ("gmail", "google", "gg ")),
+        ("Hotmail / Outlook", ("hotmail", "outlook", "live mail")),
+        ("Shopee / Sàn TMĐT", ("shopee", "lazada", "tiki")),
+        ("AI / VPN / Giải trí", ("chatgpt", "openai", "capcut", "canva", "netflix", "youtube", "vpn")),
+    ]
+
+    grouped = {}
+    for p in items:
+        haystack = (p.get("category", "") + " " + p.get("name", "")).lower()
+        matched_group = None
+        for label, kws in rules:
+            if any(k in haystack for k in kws):
+                matched_group = label
+                break
+        if not matched_group:
+            matched_group = f"Khác ({p.get('category') or 'Chưa phân loại'})"
+        grouped[matched_group] = grouped.get(matched_group, 0) + 1
+
+    lines = [f"<b>TỔNG HỢP {len(grouped)} LOẠI TÀI NGUYÊN ({len(items)} MÓN CÒN HÀNG)</b>"]
+    for idx, (label, count) in enumerate(sorted(grouped.items(), key=lambda x: -x[1]), start=1):
+        lines.append(f"{idx}. <b>{label}</b>: {count} mặt hàng")
+    bot.reply_to(message, "\n".join(lines), parse_mode="HTML")
+
 
 @bot.callback_query_handler(func=lambda call: True)
 def callback_handler(call):
