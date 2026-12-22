@@ -260,66 +260,6 @@ def build_customer_menu(user_id):
         f"━━━━━━━━━━━━━━━━━━\n"
         f"👇 Chọn danh mục bên dưới:"
     )
-    return text, markup
-
-API_PAGE_SIZE = 8
-
-def build_api_catalog_view(page, is_admin=False):
-    items = supplier_get_products(only_in_stock=True)
-    if not items:
-        return None, None
-    total = len(items)
-    total_pages = max(1, (total + API_PAGE_SIZE - 1) // API_PAGE_SIZE)
-    page = max(0, min(page, total_pages - 1))
-    chunk = items[page * API_PAGE_SIZE : (page + 1) * API_PAGE_SIZE]
-
-    lines = [
-        f"👑 <b>KHO HÀNG TỰ ĐỘNG 24/7</b>",
-        f"━━━━━━━━━━━━━━━━━━",
-        f"📦 Đang sẵn: <b>{total}</b> mặt hàng | Trang <b>{page + 1}/{total_pages}</b>",
-        f"━━━━━━━━━━━━━━━━━━",
-    ]
-    markup = InlineKeyboardMarkup()
-    for idx, p in enumerate(chunk, start=page * API_PAGE_SIZE + 1):
-        cat_label = p.get("category") or "Tài nguyên"
-        short_name = p["name"][:42] + ("..." if len(p["name"]) > 42 else "")
-        lines.append(
-            f"⭐ <b>{idx}. {short_name}</b>\n"
-            f"   🟡 <i>{cat_label}</i> | 💰 <code>{p['sell_price']:,}đ</code> | 📦 Còn: <b>{p['stock']}</b>"
-        )
-        btn_title = p["name"][:24] + ("…" if len(p["name"]) > 24 else "")
-        markup.row(
-            make_btn(
-                f"🟡 Mua {idx}: {btn_title} • {p['sell_price']:,}đ",
-                callback_data=f"apibuy|{p['id']}|1",
-            )
-        )
-
-    nav = []
-    if page > 0:
-        nav.append(make_btn("⬅️ Trang trước", callback_data=f"apipage|{page - 1}"))
-    nav.append(make_btn("🔄 Làm mới", callback_data=f"apipage|{page}"))
-    if page + 1 < total_pages:
-        nav.append(make_btn("Trang sau ➡️", callback_data=f"apipage|{page + 1}"))
-    markup.row(*nav)
-    markup.row(
-        make_btn("💬 Hỗ trợ @linhhcc", url=SUPPORT_URL),
-        make_btn("Quay lại", callback_data="refresh_menu", style="danger"),
-    )
-
-    if is_admin:
-        bal = supplier_get_balance()
-        if bal is not None:
-            lines.append(f"\n🔑 <i>[Admin] Số dư ví nguồn: {bal:,}đ</i>")
-    return "\n".join(lines), markup
-
-@bot.message_handler(commands=['kho_api'])
-def cmd_supplier_list(message):
-    text, markup = build_api_catalog_view(0, is_admin=(message.from_user.id == ADMIN_ID))
-    if not text:
-        bot.reply_to(message, "Chưa lấy được sản phẩm còn hàng từ kho API (kiểm tra SUPPLIER_API_KEY / log Render).")
-        return
-    bot.send_message(message.chat.id, text, reply_markup=markup, parse_mode="HTML")
 @bot.callback_query_handler(func=lambda call: True)
 def callback_handler(call):
     uid = call.from_user.id
@@ -380,24 +320,6 @@ def callback_handler(call):
         )
         bot.send_message(call.message.chat.id, text, parse_mode="HTML")
         return
-    if call.data.startswith("apipage|"):
-        page = int(call.data.split("|")[1])
-        text, markup = build_api_catalog_view(page, is_admin=(uid == ADMIN_ID))
-        if not text:
-            bot.answer_callback_query(call.id, "Kho API hiện tạm trống!", show_alert=True)
-            return
-        try:
-            bot.edit_message_text(
-                text,
-                chat_id=call.message.chat.id,
-                message_id=call.message.message_id,
-                reply_markup=markup,
-                parse_mode="HTML",
-            )
-        except Exception:
-            pass
-        bot.answer_callback_query(call.id)
-        return
 
     if call.data.startswith("sel|"):
         code = call.data.split("|")[1]
@@ -430,6 +352,73 @@ def callback_handler(call):
             reply_markup=markup,
             parse_mode="HTML",
         )
+        return
+
+    if call.data.startswith("apipage|"):
+        page = int(call.data.split("|")[1])
+        text, markup = build_api_catalog_view(page, is_admin=(uid == ADMIN_ID))
+        if not text:
+            bot.answer_callback_query(call.id, "Kho API hiện tạm trống!", show_alert=True)
+            return
+        try:
+            bot.edit_message_text(
+                text,
+                chat_id=call.message.chat.id,
+                message_id=call.message.message_id,
+                reply_markup=markup,
+                parse_mode="HTML",
+            )
+        except Exception:
+            pass
+        bot.answer_callback_query(call.id)
+        return
+
+    if call.data.startswith("apicat|"):
+        _, cat_idx_str, sub_page_str = call.data.split("|")
+        cat_idx = int(cat_idx_str)
+        sub_page = int(sub_page_str)
+        items = supplier_get_products(only_in_stock=True)
+        cat_names = list(dict.fromkeys([p.get("category") or "Khác" for p in items]))
+        if cat_idx >= len(cat_names):
+            bot.answer_callback_query(call.id, "Danh mục vừa thay đổi, vui lòng mở lại!", show_alert=True)
+            return
+        chosen = cat_names[cat_idx]
+        filtered = [p for p in items if (p.get("category") or "Khác") == chosen]
+        total_pages = max(1, (len(filtered) + API_PAGE_SIZE - 1) // API_PAGE_SIZE)
+        sub_page = max(0, min(sub_page, total_pages - 1))
+        chunk = filtered[sub_page * API_PAGE_SIZE : (sub_page + 1) * API_PAGE_SIZE]
+
+        markup = InlineKeyboardMarkup()
+        for p in chunk:
+            label = p["name"][:26] + ("…" if len(p["name"]) > 26 else "")
+            markup.row(
+                make_btn(
+                    f"🟡 {label} • {p['sell_price']:,}đ ({p['stock']})",
+                    callback_data=f"apibuy|{p['id']}|1",
+                )
+            )
+        if total_pages > 1:
+            nav = []
+            if sub_page > 0:
+                nav.append(make_btn("⬅️ Trước", callback_data=f"apicat|{cat_idx}|{sub_page - 1}"))
+            if sub_page + 1 < total_pages:
+                nav.append(make_btn("Sau ➡️", callback_data=f"apicat|{cat_idx}|{sub_page + 1}"))
+            if nav:
+                markup.row(*nav)
+        markup.row(make_btn("Quay lại", callback_data="apipage|0", style="danger"))
+
+        text = f"👑 <b>{chosen}</b>\n\nChọn sản phẩm:"
+        try:
+            bot.edit_message_text(
+                text,
+                chat_id=call.message.chat.id,
+                message_id=call.message.message_id,
+                reply_markup=markup,
+                parse_mode="HTML",
+            )
+        except Exception:
+            pass
+        bot.answer_callback_query(call.id)
         return
 
     if call.data.startswith("apibuy|"):
@@ -515,6 +504,9 @@ def callback_handler(call):
         bot.send_message(
             call.message.chat.id,
             f"Mua thanh cong <b>{qty} {cat['name']}</b> (-{total_cost:,}d). Dang xuat hang...",
+        bot.send_message(
+            call.message.chat.id,
+            f"Mua thanh cong <b>{qty} {cat['name']}</b> (-{total_cost:,}d). Dang xuat hang...",
             parse_mode="HTML",
         )
         file_items = [x for x in items if x["is_file"] == 1]
@@ -538,6 +530,8 @@ def callback_handler(call):
                     file_obj,
                     caption=f"File chua {len(text_items)} {cat['name']} cua ban.",
                 )
+
+
 @bot.message_handler(commands=['admin'])
 def admin_help(message):
     if message.from_user.id != ADMIN_ID:
