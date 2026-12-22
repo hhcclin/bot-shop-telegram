@@ -128,24 +128,27 @@ def supplier_get_balance():
         print("Supplier balance error:", e)
     return None
 
-def supplier_get_products(only_in_stock=False):
+_SUPPLIER_CACHE = {"ts": 0, "items": []}
+SUPPLIER_CACHE_TTL = 300
+_HTTP_SESSION = requests.Session()
+
+def _fetch_supplier_items_now():
     if not (SUPPLIER_BASE and SUPPLIER_API_KEY):
-        return []
+        return False
     try:
-        res = requests.get(
+        res = _HTTP_SESSION.get(
             f"{_supplier_api_url()}/products.php",
             params={"api_key": SUPPLIER_API_KEY},
-            timeout=15,
+            timeout=12,
         ).json()
     except Exception as e:
         print("Supplier products error:", e)
-        return []
+        return False
 
     if not isinstance(res, dict) or str(res.get("status", "")).lower() != "success":
-        print("Supplier API unexpected response:", str(res)[:300])
-        return []
+        return False
 
-    result = []
+    parsed = []
     for cat in res.get("categories", []):
         cat_name = str(cat.get("name", "")).strip()
         for p in cat.get("products") or []:
@@ -157,9 +160,7 @@ def supplier_get_products(only_in_stock=False):
                 stock = int(float(str(p.get("amount", 0)).replace(",", "")))
             except Exception:
                 continue
-            if only_in_stock and stock <= 0:
-                continue
-            result.append({
+            parsed.append({
                 "id": pid,
                 "category": cat_name,
                 "name": str(p.get("name", f"SP #{pid}")).strip(),
@@ -167,7 +168,22 @@ def supplier_get_products(only_in_stock=False):
                 "sell_price": calc_sell_price(base_price),
                 "stock": stock,
             })
-    return result
+    _SUPPLIER_CACHE["ts"] = time.time()
+    _SUPPLIER_CACHE["items"] = parsed
+    return True
+
+def supplier_get_products(only_in_stock=False, force_refresh=False):
+    if force_refresh or not _SUPPLIER_CACHE["items"]:
+        _fetch_supplier_items_now()
+    items = _SUPPLIER_CACHE["items"]
+    if only_in_stock:
+        return [p for p in items if p["stock"] > 0]
+    return items
+
+def refresh_supplier_cache_worker():
+    while True:
+        _fetch_supplier_items_now()
+        time.sleep(45)
 
 def supplier_buy(product_id, qty):
     try:
@@ -1060,5 +1076,6 @@ def run_bot_forever():
 if __name__ == "__main__":
     threading.Thread(target=scan_usdt_worker, daemon=True).start()
     threading.Thread(target=run_bot_forever, daemon=True).start()
+    threading.Thread(target=refresh_supplier_cache_worker, daemon=True).start()
     port = int(os.environ.get("PORT", 10000))
     app.run(host="0.0.0.0", port=port)
