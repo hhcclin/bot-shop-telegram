@@ -429,13 +429,14 @@ def admin_count_api_groups(message):
             markup.row(*nav)
 
 def build_kenh_tiktok_view(page=0):
+    title = "Kênh Tiktok"
     items = supplier_get_products(only_in_stock=True)
     matched = [
         p for p in items
         if any(k in (p.get("category", "") + " " + p.get("name", "")).lower() for k in ("tiktok", "tik tok"))
     ]
     if not matched:
-        return "👑 <b>Kênh Tiktok</b>\n\nHiện tạm hết hàng.", None
+        return f"👑 <b>{title}</b>\n\nHiện tạm hết hàng.", None
 
     per_page = 8
     total_pages = max(1, (len(matched) + per_page - 1) // per_page)
@@ -465,9 +466,9 @@ def build_kenh_tiktok_view(page=0):
     if total_pages > 1:
         nav = []
         if page > 0:
-            nav.append(make_btn("Quay lại", callback_data=f"grp|{group_key}|{page - 1}", style="danger"))
+            nav.append(make_btn("Quay lại", callback_data=f"ttgroup|{page - 1}", style="danger"))
         if page + 1 < total_pages:
-            nav.append(make_btn(f"Trang {page + 2}", callback_data=f"grp|{group_key}|{page + 1}"))
+            nav.append(make_btn(f"Trang {page + 2}", callback_data=f"ttgroup|{page + 1}"))
         if nav:
             markup.row(*nav)
 
