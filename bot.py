@@ -420,25 +420,36 @@ def build_kenh_tiktok_view(page=0):
     page = max(0, min(page, total_pages - 1))
     chunk = matched[page * per_page : (page + 1) * per_page]
 
-    markup = InlineKeyboardMarkup()
-    for p in chunk:
-        clean_name = p["name"].replace("&amp;", "&")
-        label = clean_name[:26] + ("…" if len(clean_name) > 26 else "")
-        markup.row(
-            make_btn(
-                f"🟡 {label} • {p['sell_price']:,}đ ({p['stock']})",
-                callback_data=f"apibuy|{p['id']}|1",
-            )
+    lines = [
+        f"👑 <b>{title}</b>",
+        f"Trang <b>{page + 1}/{total_pages}</b> ({len(matched)} sản phẩm)",
+        "━━━━━━━━━━━━━━━━━━",
+    ]
+    num_btns = []
+    start_idx = page * per_page + 1
+    for i, p in enumerate(chunk):
+        num = start_idx + i
+        clean_name = p["name"].replace("&amp;", "&").replace("<", "&lt;").replace(">", "&gt;")
+        lines.append(
+            f"<b>{num}.</b> {clean_name}\n"
+            f"    💰 <code>{p['sell_price']:,}đ</code> | Còn: <b>{p['stock']}</b>"
         )
+        num_btns.append(make_btn(f"🟡 Mua {num}", callback_data=f"apibuy|{p['id']}|1"))
+
+    markup = InlineKeyboardMarkup()
+    for pos in range(0, len(num_btns), 4):
+        markup.row(*num_btns[pos : pos + 4])
+
     if total_pages > 1:
         nav = []
         if page > 0:
-            nav.append(make_btn("Quay lại", callback_data=f"ttgroup|{page - 1}", style="danger"))
+            nav.append(make_btn("Quay lại", callback_data=f"grp|{group_key}|{page - 1}", style="danger"))
         if page + 1 < total_pages:
-            nav.append(make_btn(f"Trang {page + 2}", callback_data=f"ttgroup|{page + 1}"))
+            nav.append(make_btn(f"Trang {page + 2}", callback_data=f"grp|{group_key}|{page + 1}"))
         if nav:
             markup.row(*nav)
-    text = f"👑 <b>Kênh Tiktok</b>\nTrang <b>{page + 1}/{total_pages}</b> ({len(matched)} sản phẩm):"
+
+    text = "\n".join(lines)
     return text, markup
 
 @bot.message_handler(commands=['kenhtiktok'])
