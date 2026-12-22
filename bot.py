@@ -397,6 +397,55 @@ def admin_count_api_groups(message):
         lines.append(f"{idx}. <b>{label}</b>: {count} mặt hàng")
     bot.reply_to(message, "\n".join(lines), parse_mode="HTML")
 
+    if total_pages > 1:
+        nav = []
+        if page > 0:
+            nav.append(make_btn("Quay lại", callback_data=f"ttgroup|{page - 1}", style="danger"))
+        if page + 1 < total_pages:
+            nav.append(make_btn(f"Trang {page + 2}", callback_data=f"ttgroup|{page + 1}"))
+        if nav:
+            markup.row(*nav)
+
+def build_kenh_tiktok_view(page=0):
+    items = supplier_get_products(only_in_stock=True)
+    matched = [
+        p for p in items
+        if any(k in (p.get("category", "") + " " + p.get("name", "")).lower() for k in ("tiktok", "tik tok"))
+    ]
+    if not matched:
+        return "👑 <b>Kênh Tiktok</b>\n\nHiện tạm hết hàng.", None
+
+    per_page = 8
+    total_pages = max(1, (len(matched) + per_page - 1) // per_page)
+    page = max(0, min(page, total_pages - 1))
+    chunk = matched[page * per_page : (page + 1) * per_page]
+
+    markup = InlineKeyboardMarkup()
+    for p in chunk:
+        clean_name = p["name"].replace("&amp;", "&")
+        label = clean_name[:26] + ("…" if len(clean_name) > 26 else "")
+        markup.row(
+            make_btn(
+                f"🟡 {label} • {p['sell_price']:,}đ ({p['stock']})",
+                callback_data=f"apibuy|{p['id']}|1",
+            )
+        )
+    if total_pages > 1:
+        nav = []
+        if page > 0:
+            nav.append(make_btn("Quay lại", callback_data=f"ttgroup|{page - 1}", style="danger"))
+        if page + 1 < total_pages:
+            nav.append(make_btn(f"Trang {page + 2}", callback_data=f"ttgroup|{page + 1}"))
+        if nav:
+            markup.row(*nav)
+    text = f"👑 <b>Kênh Tiktok</b>\nTrang <b>{page + 1}/{total_pages}</b> ({len(matched)} sản phẩm):"
+    return text, markup
+
+@bot.message_handler(commands=['kenhtiktok'])
+def cmd_kenh_tiktok(message):
+    text, markup = build_kenh_tiktok_view(0)
+    bot.send_message(message.chat.id, text, reply_markup=markup, parse_mode="HTML")
+
 
 @bot.callback_query_handler(func=lambda call: True)
 def callback_handler(call):
@@ -510,6 +559,23 @@ def callback_handler(call):
             print("apipage edit error:", e)
         bot.answer_callback_query(call.id)
         return
+
+    if call.data.startswith("ttgroup|"):
+        page = int(call.data.split("|")[1])
+        text, markup = build_kenh_tiktok_view(page)
+        try:
+            bot.edit_message_text(
+                text,
+                chat_id=call.message.chat.id,
+                message_id=call.message.message_id,
+                reply_markup=markup,
+                parse_mode="HTML",
+            )
+        except Exception:
+            pass
+        bot.answer_callback_query(call.id)
+        return
+
 
     if call.data.startswith("apicat|"):
         bot.answer_callback_query(call.id, "Đang tải sản phẩm...")
