@@ -262,35 +262,64 @@ def build_customer_menu(user_id):
     )
     return text, markup
 
-@bot.message_handler(commands=['start', 'menu'])
-def start_cmd(message):
-    text, markup = build_customer_menu(message.from_user.id)
-    bot.send_message(message.chat.id, text, reply_markup=markup, parse_mode="HTML")
+API_PAGE_SIZE = 8
 
-@bot.message_handler(commands=['kho_api'])
-def cmd_supplier_list(message):
+def build_api_catalog_view(page, is_admin=False):
     items = supplier_get_products(only_in_stock=True)
     if not items:
-        bot.reply_to(message, "Chua lay duoc san pham con hang tu kho API (kiem tra SUPPLIER_API_KEY / log Render).")
-        return
-    markup = InlineKeyboardMarkup(row_width=1)
-    lines = [f"<b>KHO TU DONG (API) - Con {len(items)} mat hang</b>"]
-    for p in items[:12]:
-        short_name = p["name"][:48] + ("..." if len(p["name"]) > 48 else "")
+        return None, None
+    total = len(items)
+    total_pages = max(1, (total + API_PAGE_SIZE - 1) // API_PAGE_SIZE)
+    page = max(0, min(page, total_pages - 1))
+    chunk = items[page * API_PAGE_SIZE : (page + 1) * API_PAGE_SIZE]
+
+    lines = [
+        f"👑 <b>KHO HÀNG TỰ ĐỘNG 24/7</b>",
+        f"━━━━━━━━━━━━━━━━━━",
+        f"📦 Đang sẵn: <b>{total}</b> mặt hàng | Trang <b>{page + 1}/{total_pages}</b>",
+        f"━━━━━━━━━━━━━━━━━━",
+    ]
+    markup = InlineKeyboardMarkup()
+    for idx, p in enumerate(chunk, start=page * API_PAGE_SIZE + 1):
+        cat_label = p.get("category") or "Tài nguyên"
+        short_name = p["name"][:42] + ("..." if len(p["name"]) > 42 else "")
         lines.append(
-            f"- <b>{short_name}</b>: <code>{p['sell_price']:,}d</code> <i>(Con: {p['stock']})</i>"
+            f"⭐ <b>{idx}. {short_name}</b>\n"
+            f"   🟡 <i>{cat_label}</i> | 💰 <code>{p['sell_price']:,}đ</code> | 📦 Còn: <b>{p['stock']}</b>"
         )
-        markup.add(
-            InlineKeyboardButton(
-                f"Mua 1 | {short_name[:28]} - {p['sell_price']:,}d",
+        btn_title = p["name"][:24] + ("…" if len(p["name"]) > 24 else "")
+        markup.row(
+            make_btn(
+                f"🟡 Mua {idx}: {btn_title} • {p['sell_price']:,}đ",
                 callback_data=f"apibuy|{p['id']}|1",
             )
         )
-    if message.from_user.id == ADMIN_ID:
+
+    nav = []
+    if page > 0:
+        nav.append(make_btn("⬅️ Trang trước", callback_data=f"apipage|{page - 1}"))
+    nav.append(make_btn("🔄 Làm mới", callback_data=f"apipage|{page}"))
+    if page + 1 < total_pages:
+        nav.append(make_btn("Trang sau ➡️", callback_data=f"apipage|{page + 1}"))
+    markup.row(*nav)
+    markup.row(
+        make_btn("💬 Hỗ trợ @linhhcc", url=SUPPORT_URL),
+        make_btn("Quay lại", callback_data="refresh_menu", style="danger"),
+    )
+
+    if is_admin:
         bal = supplier_get_balance()
         if bal is not None:
-            lines.append(f"\n<i>[Admin] So du vi nguon: {bal:,}d</i>")
-    bot.send_message(message.chat.id, "\n".join(lines), reply_markup=markup, parse_mode="HTML")
+            lines.append(f"\n🔑 <i>[Admin] Số dư ví nguồn: {bal:,}đ</i>")
+    return "\n".join(lines), markup
+
+@bot.message_handler(commands=['kho_api'])
+def cmd_supplier_list(message):
+    text, markup = build_api_catalog_view(0, is_admin=(message.from_user.id == ADMIN_ID))
+    if not text:
+        bot.reply_to(message, "Chưa lấy được sản phẩm còn hàng từ kho API (kiểm tra SUPPLIER_API_KEY / log Render).")
+        return
+    bot.send_message(message.chat.id, text, reply_markup=markup, parse_mode="HTML")
 @bot.callback_query_handler(func=lambda call: True)
 def callback_handler(call):
     uid = call.from_user.id
@@ -350,6 +379,24 @@ def callback_handler(call):
             f"Vi du nap 10 USDT hay chuyen: <b>10.{unique_dec} USDT</b>"
         )
         bot.send_message(call.message.chat.id, text, parse_mode="HTML")
+        return
+    if call.data.startswith("apipage|"):
+        page = int(call.data.split("|")[1])
+        text, markup = build_api_catalog_view(page, is_admin=(uid == ADMIN_ID))
+        if not text:
+            bot.answer_callback_query(call.id, "Kho API hiện tạm trống!", show_alert=True)
+            return
+        try:
+            bot.edit_message_text(
+                text,
+                chat_id=call.message.chat.id,
+                message_id=call.message.message_id,
+                reply_markup=markup,
+                parse_mode="HTML",
+            )
+        except Exception:
+            pass
+        bot.answer_callback_query(call.id)
         return
 
     if call.data.startswith("sel|"):
