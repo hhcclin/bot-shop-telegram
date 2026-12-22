@@ -1073,7 +1073,6 @@ def run_bot_forever():
             time.sleep(5)
 
 if __name__ == "__main__":
-    threading.Thread(target=scan_usdt_worker, daemon=True).start()
     threading.Thread(target=run_bot_forever, daemon=True).start()
     port = int(os.environ.get("PORT", 10000))
     app.run(host="0.0.0.0", port=port)
