@@ -546,8 +546,7 @@ def callback_handler(call):
 
     if call.data == "dep_vnd":
         memo = f"NAP{uid}"
-        host_qr = "img" + "." + "vietqr" + "." + "io"
-        qr_url = f"https://{host_qr}/" + f"image/{str(BANK_ID).strip()}-{str(BANK_ACC).strip()}-compact2.jpg?addInfo={memo}"
+        import base64
         caption = (
             f"<b>NẠP TIỀN NGÂN HÀNG TỰ ĐỘNG</b>\n"
             f"- Ngân hàng: <code>{BANK_ID}</code>\n"
@@ -556,16 +555,29 @@ def callback_handler(call):
             f"<i>Hệ thống tự động cộng tiền khi chuyển đúng nội dung.</i>"
         )
         try:
-            r = requests.get(qr_url, headers={"User-Agent": "Mozilla/5.0"}, timeout=12)
-            ct = r.headers.get("Content-Type", "")
-            if r.status_code == 200 and ct.startswith("image/") and "svg" not in ct:
-                img = io.BytesIO(r.content)
-                img.name = f"vietqr_{uid}.jpg"
+            api_host = "api" + "." + "vietqr" + "." + "io"
+            resp = requests.post(
+                f"https://{api_host}/v2/generate",
+                json={
+                    "accountNo": str(BANK_ACC).strip(),
+                    "accountName": "NAP TIEN",
+                    "acqId": 970403 if str(BANK_ID).strip().upper() == "STB" else str(BANK_ID).strip(),
+                    "addInfo": memo,
+                    "format": "text",
+                    "template": "compact2",
+                },
+                timeout=12,
+            ).json()
+            data_url = (resp.get("data") or {}).get("qrDataURL", "")
+            if data_url and "," in data_url:
+                raw_img = base64.b64decode(data_url.split(",", 1)[1])
+                img = io.BytesIO(raw_img)
+                img.name = f"vietqr_{uid}.png"
                 bot.send_photo(call.message.chat.id, img, caption=caption, parse_mode="HTML")
             else:
                 bot.send_message(
                     call.message.chat.id,
-                    f"{caption}\n\n<i>(Mã QR trả HTTP {r.status_code} — kiểm tra lại BANK_ID/BANK_ACC)</i>",
+                    f"{caption}\n\n<i>(VietQR báo: {resp.get('code')} - {resp.get('desc')})</i>",
                     parse_mode="HTML",
                 )
         except Exception as e:
