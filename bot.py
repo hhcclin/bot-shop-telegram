@@ -1015,117 +1015,44 @@ def admin_stats(message):
     text = f"<b>THONG KE HE THONG</b>\nTong thanh vien: <code>{total_users}</code>\n----------------------\n" + "\n".join(stat_lines)
     bot.reply_to(message, text, parse_mode="HTML")
 
-@app.route('/webhook/sepay', methods=['POST'])
+@app.route("/webhook/sepay", methods=["POST"])
 def sepay_webhook():
-    data = request.json
-    if not data:
-        return {"status": "ignored"}, 400
-    amount = int(data.get("transferAmount", 0))
-    content = str(data.get("content", "")).upper()
-    tx_id = f"VND_{data.get('id')}"
-    if "NAP" in content and amount > 0:
-        try:
-            uid_part = content.split("NAP")[1].split()[0]
-            uid = int("".join(filter(str.isdigit, uid_part)))
-            get_user(uid)
-            with db_lock:
-                conn = get_db()
-                exists = conn.execute("SELECT 1 FROM transactions WHERE tx_id = ?", (tx_id,)).fetchone()
-                if not exists:
-                    conn.execute("INSERT INTO transactions (tx_id, type, amount, uid, time) VALUES (?, 'VND', ?, ?, ?)", (tx_id, amount, uid, int(time.time())))
-                    conn.execute("UPDATE users SET balance = balance + ? WHERE user_id = ?", (amount, uid))
-                    conn.commit()
-                    conn.close()
-                    bot.send_message(uid, f"Nap thanh cong <b>{amount:,}d</b> qua Ngan hang!", parse_mode="HTML")
-                    bot.send_message(ADMIN_ID, f"Khach <code>{uid}</code> vua nap <b>{amount:,}d</b> (Bank).", parse_mode="HTML")
-                else:
-                    conn.close()
-        except Exception as e:
-            print("SePay Parse Error:", e)
-    return {"status": "ok"}, 200
-
-def process_usdt_deposit(tx_hash, usdt_amount, network):
-    dec_part = f"{usdt_amount:.3f}".split(".")[1]
+    import re
+    expected_key = os.environ.get("SEPAY_API_KEY", "").strip()
+    if expected_key:
+        auth = request.headers.get("Authorization", "").strip()
+        if expected_key not in auth:
+            return {"ok": False, "error": "invalid_key"}, 401
+    data = request.get_json(silent=True) or {}
+    if str(data.get("transferType", "in")).lower() != "in":
+        return {"ok": True, "ignored": True}, 200
+    amount = int(round(float(str(data.get("transferAmount", 0)).replace(",", ""))))
+    content = " ".join([
+        str(data.get("content", "")),
+        str(data.get("description", "")),
+        str(data.get("code", "")),
+    ])
+    m = re.search(r"NAP\s*(\d{5,})", content, re.IGNORECASE)
+    if not m or amount <= 0:
+        return {"ok": True, "matched": False}, 200
+    uid = int(m.group(1))
     with db_lock:
         conn = get_db()
-        if conn.execute("SELECT 1 FROM transactions WHERE tx_id = ?", (tx_hash,)).fetchone():
-            conn.close()
-            return
-        users = conn.execute("SELECT user_id FROM users").fetchall()
-        for u in users:
-            uid = u["user_id"]
-            if str(uid).endswith(dec_part):
-                vnd_add = int(usdt_amount * USDT_RATE)
-def process_usdt_deposit(tx_hash, usdt_amount, network):
-    dec_part = f"{usdt_amount:.3f}".split(".")[1]
-    with db_lock:
-        conn = get_db()
-        if conn.execute("SELECT 1 FROM transactions WHERE tx_id = ?", (tx_hash,)).fetchone():
-            conn.close()
-            return
-        users = conn.execute("SELECT user_id FROM users").fetchall()
-        for u in users:
-            uid = u["user_id"]
-            if str(uid).endswith(dec_part):
-                vnd_add = int(usdt_amount * USDT_RATE)
-                conn.execute(
-                    "INSERT INTO transactions (tx_id, type, amount, uid, time) VALUES (?, ?, ?, ?, ?)",
-                    (tx_hash, f"USDT_{network}", usdt_amount, uid, int(time.time())),
-                )
-                conn.execute("UPDATE users SET balance = balance + ? WHERE user_id = ?", (vnd_add, uid))
-                conn.commit()
-                conn.close()
-                bot.send_message(
-                    uid,
-                    f"Nhan <b>{usdt_amount} USDT</b> ({network}) -> Cong <b>{vnd_add:,}d</b>!",
-                    parse_mode="HTML",
-                )
-                bot.send_message(
-                    ADMIN_ID,
-                    f"Khach <code>{uid}</code> vua nap <b>{usdt_amount} USDT</b> ({network}).",
-                    parse_mode="HTML",
-                )
-                return
+        conn.execute(
+            "INSERT OR IGNORE INTO users (user_id, balance) VALUES (?, 0)",
+            (uid,),
+        )
+        conn.execute(
+            "UPDATE users SET balance = balance + ? WHERE user_id = ?",
+            (amount, uid),
+        )
+        conn.commit()
         conn.close()
-
-def scan_usdt_worker():
-    bep20_contract = "0x55d398326f99059fF775485246999027B3197955"
-    trc20_contract = "TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t"
-    while True:
-        if BSCSCAN_API_KEY and USDT_BEP20.startswith("0x"):
-            try:
-                url = (
-                    f"{BSCSCAN_BASE}?module=account&action=tokentx"
-                    f"&contractaddress={bep20_contract}&address={USDT_BEP20}"
-                    f"&page=1&offset=10&sort=desc&apikey={BSCSCAN_API_KEY}"
-                )
-                res = requests.get(url, timeout=10).json()
-                if res.get("status") == "1":
-                    for tx in res["result"]:
-                        if tx["to"].lower() == USDT_BEP20.lower():
-                            amt = int(tx["value"]) / (10 ** 18)
-                            process_usdt_deposit(tx["hash"], amt, "BEP20")
-            except Exception as e:
-                print("BEP20 Scan Error:", e)
-        if USDT_TRC20.startswith("T"):
-            try:
-                url = (
-                    f"{TRONGRID_BASE}{USDT_TRC20}/transactions/trc20"
-                    f"?limit=10&contract_address={trc20_contract}"
-                )
-                headers = {"TRON-PRO-API-KEY": TRONGRID_API_KEY} if TRONGRID_API_KEY else {}
-                res = requests.get(url, headers=headers, timeout=10).json()
-                for tx in res.get("data", []):
-                    if tx.get("to") == USDT_TRC20:
-                        amt = int(tx["value"]) / (10 ** 6)
-                        process_usdt_deposit(tx["transaction_id"], amt, "TRC20")
-            except Exception as e:
-                print("TRC20 Scan Error:", e)
-        time.sleep(25)
-
-@app.route('/')
-def keep_alive():
-    return "Shop Bot is running 24/7!", 200
+    try:
+        bot.send_message(uid, f"Đã cộng tự động <b>+{amount:,}đ</b> vào tài khoản.", parse_mode="HTML")
+    except Exception:
+        pass
+    return {"ok": True, "uid": uid, "amount": amount}, 200
 
 def run_bot_forever():
     try:
