@@ -1019,11 +1019,11 @@ def admin_stats(message):
 def sepay_webhook():
     import re
     expected_key = os.environ.get("SEPAY_API_KEY", "").strip()
-    if expected_key:
-        auth = request.headers.get("Authorization", "").strip()
-        if expected_key not in auth:
-            return {"ok": False, "error": "invalid_key"}, 401
+    auth = request.headers.get("Authorization", "").strip()
     data = request.get_json(silent=True) or {}
+    print("SEPAY HIT:", {"auth_ok": (not expected_key or expected_key in auth), "data": data}, flush=True)
+    if expected_key and expected_key not in auth:
+        return {"ok": False, "error": "invalid_key"}, 401
     if str(data.get("transferType", "in")).lower() != "in":
         return {"ok": True, "ignored": True}, 200
     amount = int(round(float(str(data.get("transferAmount", 0)).replace(",", ""))))
@@ -1032,8 +1032,9 @@ def sepay_webhook():
         str(data.get("description", "")),
         str(data.get("code", "")),
     ])
-    m = re.search(r"NAP\s*(\d{5,})", content, re.IGNORECASE)
+    m = re.search(r"NAP[\s\-_]*(\d{5,})", content, re.IGNORECASE)
     if not m or amount <= 0:
+        print("SEPAY SKIP:", {"content": content, "amount": amount}, flush=True)
         return {"ok": True, "matched": False}, 200
     uid = int(m.group(1))
     tx_id = f"VND_{data.get('id', f'{uid}_{amount}_{int(time.time())}')}"
