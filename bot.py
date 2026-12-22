@@ -111,79 +111,85 @@ def _supplier_api_url():
         base = base + "/api"
     return base
 
-def supplier_get_balance():
-    if not (SUPPLIER_BASE and SUPPLIER_API_KEY):
-        return None
-    try:
-        res = requests.get(
-            f"{_supplier_api_url()}/profile.php",
-            params={"api_key": SUPPLIER_API_KEY},
-            timeout=10,
-        ).json()
-        data = res.get("data", res) if isinstance(res, dict) else {}
-        for key in ("money", "balance", "coin", "amount"):
-            if key in data:
-                return int(round(float(str(data[key]).replace(",", ""))))
-    except Exception as e:
-        print("Supplier balance error:", e)
-    return None
-
-_SUPPLIER_CACHE = {"ts": 0, "items": []}
-SUPPLIER_CACHE_TTL = 300
+_SUPPLIER_CACHE = {"ts": 0, "items": [], "updating": False}
+_BALANCE_CACHE = {"ts": 0, "val": None}
+SUPPLIER_CACHE_TTL = 180
 _HTTP_SESSION = requests.Session()
 
 def _fetch_supplier_items_now():
-    if not (SUPPLIER_BASE and SUPPLIER_API_KEY):
+    if _SUPPLIER_CACHE["updating"] or not (SUPPLIER_BASE and SUPPLIER_API_KEY):
         return False
+    _SUPPLIER_CACHE["updating"] = True
     try:
         res = _HTTP_SESSION.get(
             f"{_supplier_api_url()}/products.php",
             params={"api_key": SUPPLIER_API_KEY},
-            timeout=12,
+            timeout=10,
         ).json()
+        if not isinstance(res, dict) or str(res.get("status", "")).lower() != "success":
+            return False
+        parsed = []
+        for cat in res.get("categories", []):
+            cat_name = str(cat.get("name", "")).strip()
+            for p in cat.get("products") or []:
+                pid = str(p.get("id", "")).strip()
+                if not pid:
+                    continue
+                try:
+                    base_price = int(round(float(str(p.get("price", 0)).replace(",", ""))))
+                    stock = int(float(str(p.get("amount", 0)).replace(",", "")))
+                except Exception:
+                    continue
+                parsed.append({
+                    "id": pid,
+                    "category": cat_name,
+                    "name": str(p.get("name", f"SP #{pid}")).strip(),
+                    "base_price": base_price,
+                    "sell_price": calc_sell_price(base_price),
+                    "stock": stock,
+                })
+        _SUPPLIER_CACHE["ts"] = time.time()
+        _SUPPLIER_CACHE["items"] = parsed
+        return True
     except Exception as e:
         print("Supplier products error:", e)
         return False
+    finally:
+        _SUPPLIER_CACHE["updating"] = False
 
-    if not isinstance(res, dict) or str(res.get("status", "")).lower() != "success":
-        return False
-
-    parsed = []
-    for cat in res.get("categories", []):
-        cat_name = str(cat.get("name", "")).strip()
-        for p in cat.get("products") or []:
-            pid = str(p.get("id", "")).strip()
-            if not pid:
-                continue
-            try:
-                base_price = int(round(float(str(p.get("price", 0)).replace(",", ""))))
-                stock = int(float(str(p.get("amount", 0)).replace(",", "")))
-            except Exception:
-                continue
-            parsed.append({
-                "id": pid,
-                "category": cat_name,
-                "name": str(p.get("name", f"SP #{pid}")).strip(),
-                "base_price": base_price,
-                "sell_price": calc_sell_price(base_price),
-                "stock": stock,
-            })
-    _SUPPLIER_CACHE["ts"] = time.time()
-    _SUPPLIER_CACHE["items"] = parsed
-    return True
+def supplier_get_balance(force_refresh=False):
+    if not (SUPPLIER_BASE and SUPPLIER_API_KEY):
+        return None
+    now = time.time()
+    if not force_refresh and _BALANCE_CACHE["val"] is not None and (now - _BALANCE_CACHE["ts"] < 60):
+        return _BALANCE_CACHE["val"]
+    try:
+        res = _HTTP_SESSION.get(
+            f"{_supplier_api_url()}/profile.php",
+            params={"api_key": SUPPLIER_API_KEY},
+            timeout=6,
+        ).json()
+        data = res.get("data", res) if isinstance(res, dict) else {}
+        for key in ("money", "balance", "coin", "amount"):
+            if key in data:
+                val = int(round(float(str(data[key]).replace(",", ""))))
+                _BALANCE_CACHE["ts"] = now
+                _BALANCE_CACHE["val"] = val
+                return val
+    except Exception as e:
+        print("Supplier balance error:", e)
+    return _BALANCE_CACHE["val"]
 
 def supplier_get_products(only_in_stock=False, force_refresh=False):
+    now = time.time()
     if force_refresh or not _SUPPLIER_CACHE["items"]:
         _fetch_supplier_items_now()
+    elif (now - _SUPPLIER_CACHE["ts"] > SUPPLIER_CACHE_TTL) and not _SUPPLIER_CACHE["updating"]:
+        threading.Thread(target=_fetch_supplier_items_now, daemon=True).start()
     items = _SUPPLIER_CACHE["items"]
     if only_in_stock:
         return [p for p in items if p["stock"] > 0]
     return items
-
-def refresh_supplier_cache_worker():
-    while True:
-        _fetch_supplier_items_now()
-        time.sleep(45)
 
 def supplier_buy(product_id, qty):
     try:
@@ -1076,6 +1082,5 @@ def run_bot_forever():
 if __name__ == "__main__":
     threading.Thread(target=scan_usdt_worker, daemon=True).start()
     threading.Thread(target=run_bot_forever, daemon=True).start()
-    threading.Thread(target=refresh_supplier_cache_worker, daemon=True).start()
     port = int(os.environ.get("PORT", 10000))
     app.run(host="0.0.0.0", port=port)
