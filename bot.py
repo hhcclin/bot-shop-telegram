@@ -475,10 +475,39 @@ def build_kenh_tiktok_view(page=0):
     text = "\n".join(lines)
     return text, markup
 
-@bot.message_handler(commands=['kenhtiktok'])
-def cmd_kenh_tiktok(message):
-    text, markup = build_kenh_tiktok_view(0)
+@bot.message_handler(commands=['khotainguyen', 'kho_api'])
+def cmd_menu_full_stock(message):
+    text, markup = build_api_catalog_view(0, is_admin=(message.from_user.id == ADMIN_ID))
+    if not text:
+        text, markup = build_customer_menu(message.from_user.id)
     bot.send_message(message.chat.id, text, reply_markup=markup, parse_mode="HTML")
+
+@bot.message_handler(commands=['naptien', 'napngansach'])
+def cmd_menu_naptien(message):
+    markup = InlineKeyboardMarkup(row_width=1)
+    markup.add(
+        make_btn("💰 Chuyển khoản Ngân hàng (VietQR 24/7)", callback_data="dep_vnd"),
+        make_btn("⚡ Nạp USDT (BEP20 / TRC20)", callback_data="dep_usdt"),
+    )
+    bot.send_message(
+        message.chat.id,
+        "👑 <b>Chọn phương thức nạp tiền tự động:</b>",
+        reply_markup=markup,
+        parse_mode="HTML",
+    )
+
+@bot.message_handler(commands=['linhhcc'])
+def cmd_menu_admin(message):
+    markup = InlineKeyboardMarkup(row_width=1)
+    markup.add(
+        make_btn("💬 Liên hệ Admin @linhhcc", url="https://t.me"),
+    )
+    bot.send_message(
+        message.chat.id,
+        "👑 <b>Liên hệ Admin @linhhcc:</b>\nBấm nút bên dưới để nhắn tin trực tiếp.",
+        reply_markup=markup,
+        parse_mode="HTML",
+    )
 
 
 @bot.callback_query_handler(func=lambda call: True)
@@ -517,25 +546,28 @@ def callback_handler(call):
 
     if call.data == "dep_vnd":
         memo = f"NAP{uid}"
-        base = VIETQR_BASE if VIETQR_BASE.endswith("/") else f"{VIETQR_BASE}/"
-        qr_url = f"{base}{BANK_ID}-{BANK_ACC}-compact2.png?addInfo={memo}"
+        qr_url = f"https://vietqr.io{str(BANK_ID).strip()}-{str(BANK_ACC).strip()}-compact2.png?addInfo={memo}"
         caption = (
-            f"<b>NAP TIEN NGAN HANG TU DONG</b>\n"
-            f"- Ngan hang: <code>{BANK_ID}</code>\n"
-            f"- So tai khoan: <code>{BANK_ACC}</code>\n"
-            f"- Noi dung bat buoc: <code>{memo}</code>\n\n"
-            f"<i>He thong tu dong cong tien khi chuyen dung noi dung.</i>"
+            f"<b>NẠP TIỀN NGÂN HÀNG TỰ ĐỘNG</b>\n"
+            f"- Ngân hàng: <code>{BANK_ID}</code>\n"
+            f"- Số tài khoản: <code>{BANK_ACC}</code>\n"
+            f"- Nội dung bắt buộc: <code>{memo}</code>\n\n"
+            f"<i>Hệ thống tự động cộng tiền khi chuyển đúng nội dung.</i>"
         )
         try:
-            r = requests.get(qr_url, timeout=10)
-            if r.status_code == 200 and r.headers.get("Content-Type", "").startswith("image/"):
+            r = requests.get(qr_url, headers={"User-Agent": "Mozilla/5.0"}, timeout=12)
+            if r.status_code == 200 and r.content.startswith(b"\x89PNG"):
                 img = io.BytesIO(r.content)
                 img.name = f"vietqr_{uid}.png"
                 bot.send_photo(call.message.chat.id, img, caption=caption, parse_mode="HTML")
             else:
-                bot.send_message(call.message.chat.id, caption, parse_mode="HTML")
-        except Exception:
-            bot.send_message(call.message.chat.id, caption, parse_mode="HTML")
+                bot.send_message(
+                    call.message.chat.id,
+                    f"{caption}\n\n<i>(Mã QR trả HTTP {r.status_code} — kiểm tra lại BANK_ID/BANK_ACC)</i>",
+                    parse_mode="HTML",
+                )
+        except Exception as e:
+            bot.send_message(call.message.chat.id, f"{caption}\n\n<i>(Lỗi tải QR: {e})</i>", parse_mode="HTML")
         return
 
     if call.data == "dep_usdt":
