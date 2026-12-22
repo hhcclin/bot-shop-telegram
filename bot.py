@@ -260,6 +260,15 @@ def build_customer_menu(user_id):
         f"━━━━━━━━━━━━━━━━━━\n"
         f"👇 Chọn danh mục bên dưới:"
     )
+
+@bot.message_handler(commands=['kho_api'])
+def cmd_supplier_list(message):
+    text, markup = build_api_catalog_view(0, is_admin=(message.from_user.id == ADMIN_ID))
+    if not text:
+        bot.reply_to(message, "Chưa lấy được sản phẩm còn hàng từ kho API (kiểm tra SUPPLIER_API_KEY / log Render).")
+        return
+    bot.send_message(message.chat.id, text, reply_markup=markup, parse_mode="HTML")
+
 @bot.callback_query_handler(func=lambda call: True)
 def callback_handler(call):
     uid = call.from_user.id
