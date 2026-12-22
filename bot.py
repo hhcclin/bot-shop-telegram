@@ -547,7 +547,7 @@ def callback_handler(call):
     if call.data == "dep_vnd":
         memo = f"NAP{uid}"
         host_qr = "img" + "." + "vietqr" + "." + "io"
-        qr_url = f"https://{host_qr}/" + f"image/{str(BANK_ID).strip()}-{str(BANK_ACC).strip()}-compact2.png?addInfo={memo}"
+        qr_url = f"https://{host_qr}/" + f"image/{str(BANK_ID).strip()}-{str(BANK_ACC).strip()}-compact2.jpg?addInfo={memo}"
         caption = (
             f"<b>NẠP TIỀN NGÂN HÀNG TỰ ĐỘNG</b>\n"
             f"- Ngân hàng: <code>{BANK_ID}</code>\n"
@@ -557,10 +557,10 @@ def callback_handler(call):
         )
         try:
             r = requests.get(qr_url, headers={"User-Agent": "Mozilla/5.0"}, timeout=12)
-            if r.status_code == 200 and r.headers.get("Content-Type", "").startswith("image/") and "svg" not in r.headers.get("Content-Type", ""):
-                ext = "jpg" if "jpeg" in r.headers.get("Content-Type", "") else "png"
+            ct = r.headers.get("Content-Type", "")
+            if r.status_code == 200 and ct.startswith("image/") and "svg" not in ct:
                 img = io.BytesIO(r.content)
-                img.name = f"vietqr_{uid}.{ext}"
+                img.name = f"vietqr_{uid}.jpg"
                 bot.send_photo(call.message.chat.id, img, caption=caption, parse_mode="HTML")
             else:
                 bot.send_message(
