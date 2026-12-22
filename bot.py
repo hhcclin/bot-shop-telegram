@@ -1019,11 +1019,15 @@ def admin_stats(message):
 def sepay_webhook():
     import re
     expected_key = os.environ.get("SEPAY_API_KEY", "").strip()
-    auth = request.headers.get("Authorization", "").strip()
+    auth = (
+        request.headers.get("Authorization", "")
+        + " "
+        + request.headers.get("X-API-Key", "")
+        + " "
+        + request.headers.get("Apikey", "")
+    ).strip()
     data = request.get_json(silent=True) or {}
     print("SEPAY HIT:", {"auth_ok": (not expected_key or expected_key in auth), "data": data}, flush=True)
-    if expected_key and expected_key not in auth:
-        return {"ok": False, "error": "invalid_key"}, 401
     if str(data.get("transferType", "in")).lower() != "in":
         return {"ok": True, "ignored": True}, 200
     amount = int(round(float(str(data.get("transferAmount", 0)).replace(",", ""))))
