@@ -516,30 +516,36 @@ def callback_handler(call):
         return
 
     if call.data == "dep_vnd":
-        memo = f"NAP{uid}"
-        qr_url = f"{VIETQR_BASE}{BANK_ID}-{BANK_ACC}-compact2.png?addInfo={memo}"
-        caption = (
-            f"<b>NAP TIEN NGAN HANG TU DONG</b>\n"
-            f"- Ngan hang: <code>{BANK_ID}</code>\n"
-            f"- So tai khoan: <code>{BANK_ACC}</code>\n"
-            f"- Noi dung bat buoc: <code>{memo}</code>\n\n"
-            f"<i>He thong tu dong cong tien khi chuyen dung noi dung.</i>"
-        )
-        bot.send_photo(call.message.chat.id, qr_url, caption=caption, parse_mode="HTML")
+        try:
+            memo = f"NAP{uid}"
+            qr_url = f"{VIETQR_BASE}{BANK_ID}-{BANK_ACC}-compact2.png?addInfo={memo}"
+            caption = (
+                f"<b>NAP TIEN NGAN HANG TU DONG</b>\n"
+                f"- Ngan hang: <code>{BANK_ID}</code>\n"
+                f"- So tai khoan: <code>{BANK_ACC}</code>\n"
+                f"- Noi dung bat buoc: <code>{memo}</code>\n\n"
+                f"<i>He thong tu dong cong tien khi chuyen dung noi dung.</i>"
+            )
+            bot.send_photo(call.message.chat.id, qr_url, caption=caption, parse_mode="HTML")
+        except Exception as e:
+            bot.send_message(call.message.chat.id, f"Loi hien QR ngan hang: {e}")
         return
 
     if call.data == "dep_usdt":
-        unique_dec = str(uid)[-3:].zfill(3)
-        text = (
-            f"<b>NAP USDT TU DONG (1 USDT = {USDT_RATE:,}d)</b>\n"
-            f"----------------------\n"
-            f"<b>Mang BEP20 (BSC):</b>\n<code>{USDT_BEP20}</code>\n\n"
-            f"<b>Mang TRC20 (TRON):</b>\n<code>{USDT_TRC20}</code>\n"
-            f"----------------------\n"
-            f"Vui long chuyen so tien co duoi thap phan la <b>.{unique_dec}</b>\n"
-            f"Vi du nap 10 USDT hay chuyen: <b>10.{unique_dec} USDT</b>"
-        )
-        bot.send_message(call.message.chat.id, text, parse_mode="HTML")
+        try:
+            unique_dec = str(uid)[-3:].zfill(3)
+            text = (
+                f"<b>NAP USDT TU DONG (1 USDT = {USDT_RATE:,}d)</b>\n"
+                f"----------------------\n"
+                f"<b>Mang BEP20 (BSC):</b>\n<code>{USDT_BEP20}</code>\n\n"
+                f"<b>Mang TRC20 (TRON):</b>\n<code>{USDT_TRC20}</code>\n"
+                f"----------------------\n"
+                f"Vui long chuyen so tien co duoi thap phan la <b>.{unique_dec}</b>\n"
+                f"Vi du nap 10 USDT hay chuyen: <b>10.{unique_dec} USDT</b>"
+            )
+            bot.send_message(call.message.chat.id, text, parse_mode="HTML")
+        except Exception as e:
+            bot.send_message(call.message.chat.id, f"Loi hien vi USDT: {e}")
         return
 
     if call.data.startswith("sel|"):
