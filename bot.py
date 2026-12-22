@@ -557,9 +557,10 @@ def callback_handler(call):
         )
         try:
             r = requests.get(qr_url, headers={"User-Agent": "Mozilla/5.0"}, timeout=12)
-            if r.status_code == 200 and r.content.startswith(b"\x89PNG"):
+            if r.status_code == 200 and r.headers.get("Content-Type", "").startswith("image/") and "svg" not in r.headers.get("Content-Type", ""):
+                ext = "jpg" if "jpeg" in r.headers.get("Content-Type", "") else "png"
                 img = io.BytesIO(r.content)
-                img.name = f"vietqr_{uid}.png"
+                img.name = f"vietqr_{uid}.{ext}"
                 bot.send_photo(call.message.chat.id, img, caption=caption, parse_mode="HTML")
             else:
                 bot.send_message(
