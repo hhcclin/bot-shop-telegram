@@ -1036,18 +1036,24 @@ def sepay_webhook():
     if not m or amount <= 0:
         return {"ok": True, "matched": False}, 200
     uid = int(m.group(1))
+    tx_id = f"VND_{data.get('id', f'{uid}_{amount}_{int(time.time())}')}"
+    get_user(uid)
     with db_lock:
         conn = get_db()
-        conn.execute(
-            "INSERT OR IGNORE INTO users (user_id, balance) VALUES (?, 0)",
-            (uid,),
-        )
-        conn.execute(
-            "UPDATE users SET balance = balance + ? WHERE user_id = ?",
-            (amount, uid),
-        )
+        exists = conn.execute("SELECT 1 FROM transactions WHERE tx_id = ?", (tx_id,)).fetchone()
+        if not exists:
+            conn.execute(
+                "INSERT INTO transactions (tx_id, type, amount, uid, time) VALUES (?, 'VND', ?, ?, ?)",
+                (tx_id, amount, uid, int(time.time())),
+            )
+            conn.execute(
+                "UPDATE users SET balance = balance + ? WHERE user_id = ?",
+                (amount, uid),
+            )
         conn.commit()
         conn.close()
+    if exists:
+        return {"ok": True, "duplicate": True}, 200
     try:
         bot.send_message(uid, f"Đã cộng tự động <b>+{amount:,}đ</b> vào tài khoản.", parse_mode="HTML")
     except Exception:
