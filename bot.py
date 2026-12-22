@@ -261,6 +261,62 @@ def build_customer_menu(user_id):
         f"👇 Chọn danh mục bên dưới:"
     )
 
+
+def build_api_catalog_view(page=0, is_admin=False):
+    items = supplier_get_products(only_in_stock=True)
+    if not items:
+        return None, None
+
+    cat_counts = {}
+    for p in items:
+        cname = p.get("category") or "Khác"
+        cat_counts[cname] = cat_counts.get(cname, 0) + 1
+
+    cat_names = list(cat_counts.keys())
+    per_page = 9
+    total_pages = max(1, (len(cat_names) + per_page - 1) // per_page)
+    page = max(0, min(page, total_pages - 1))
+    page_cats = cat_names[page * per_page : (page + 1) * per_page]
+
+    icons = ["👑", "🟡", "⚡", "🔧", "🌟", "🔔", "✨", "💰", "🎯"]
+    btns = []
+    for i, cname in enumerate(page_cats):
+        real_idx = page * per_page + i
+        short_cat = cname[:22] + ("…" if len(cname) > 22 else "")
+        btns.append(
+            make_btn(
+                f"{icons[i % len(icons)]} {short_cat}",
+                callback_data=f"apicat|{real_idx}|0",
+            )
+        )
+
+    markup = InlineKeyboardMarkup()
+    layout = [1, 2, 2, 2, 1, 1]
+    pos = 0
+    for row_size in layout:
+        if pos >= len(btns):
+            break
+        markup.row(*btns[pos : pos + row_size])
+        pos += row_size
+
+    if total_pages > 1:
+        nav = []
+        if page > 0:
+            nav.append(make_btn("⬅️ Trước", callback_data=f"apipage|{page - 1}"))
+        if page + 1 < total_pages:
+            nav.append(make_btn("Sau ➡️", callback_data=f"apipage|{page + 1}"))
+        if nav:
+            markup.row(*nav)
+
+    markup.row(make_btn("Quay lại", callback_data="refresh_menu", style="danger"))
+
+    text = "👑 <b>Sản phẩm & Dịch vụ</b>\n\nChọn danh mục:"
+    if is_admin:
+        bal = supplier_get_balance()
+        if bal is not None:
+            text += f"\n<i>[Ví nguồn: {bal:,}đ]</i>"
+    return text, markup
+
 @bot.message_handler(commands=['kho_api'])
 def cmd_supplier_list(message):
     text, markup = build_api_catalog_view(0, is_admin=(message.from_user.id == ADMIN_ID))
