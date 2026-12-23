@@ -1,6 +1,7 @@
 import os
 import io
 import time
+import base64
 import sqlite3
 import threading
 import requests
@@ -20,21 +21,20 @@ BSCSCAN_API_KEY = os.environ.get("BSCSCAN_API_KEY", "")
 TRONGRID_API_KEY = os.environ.get("TRONGRID_API_KEY", "")
 USDT_RATE = int(os.environ.get("USDT_RATE", "25500"))
 
-SUPPLIER_BASE = os.environ.get("SUPPLIER_BASE", "https://muabanvia.org/api").rstrip("/")
+SUPPLIER_BASE = os.environ.get("SUPPLIER_BASE", "https://muabanvia.org").rstrip("/")
 SUPPLIER_API_KEY = os.environ.get("SUPPLIER_API_KEY", "").strip()
 MARKUP_MODE = os.environ.get("MARKUP_MODE", "fixed").strip().lower()
 MARKUP_VALUE = float(os.environ.get("MARKUP_VALUE", "20000"))
 
 SUPPORT_URL = "https://" + "t.me/" + "linhhcc"
 VIETQR_BASE = "https://" + "img.vietqr.io" + "/image/"
-BSCSCAN_BASE = "https://" + "https://bscscan.com" + "/api"
+BSCSCAN_BASE = "https://" + "bscscan.com" + "/api"
 TRONGRID_BASE = "https://" + "api.trongrid.io" + "/v1/accounts/"
 
 bot = telebot.TeleBot(BOT_TOKEN)
 app = Flask(__name__)
 db_lock = threading.Lock()
 ADMIN_UPLOAD_MODE = ""
-
 def get_db():
     conn = sqlite3.connect("shop_bot.db", check_same_thread=False)
     conn.row_factory = sqlite3.Row
@@ -110,7 +110,6 @@ def _supplier_api_url():
     if not base.endswith("/api"):
         base = base + "/api"
     return base
-
 _SUPPLIER_CACHE = {"ts": 0, "items": [], "updating": False}
 _BALANCE_CACHE = {"ts": 0, "val": None}
 SUPPLIER_CACHE_TTL = 180
@@ -218,7 +217,13 @@ def supplier_buy(product_id, qty):
     else:
         items = []
     return (len(items) > 0), items, ""
+_BOLD_MAP = str.maketrans(
+    {c: chr(0x1D400 + i) for i, c in enumerate("ABCDEFGHIJKLMNOPQRSTUVWXYZ")}
+    | {c: chr(0x1D7CE + i) for i, c in enumerate("0123456789")}
+)
+
 def make_btn(label, callback_data=None, url=None, style=None):
+    label = str(label).upper().translate(_BOLD_MAP)
     kwargs = {}
     if callback_data is not None:
         kwargs["callback_data"] = callback_data
@@ -231,6 +236,9 @@ def make_btn(label, callback_data=None, url=None, style=None):
     except TypeError:
         kwargs.pop("style", None)
         return InlineKeyboardButton(label, **kwargs)
+
+def _rename_cat(raw_name):
+    return str(raw_name).replace("&amp;", "&").strip().upper()
 
 def build_customer_menu(user_id):
     user = get_user(user_id)
@@ -246,68 +254,67 @@ def build_customer_menu(user_id):
             ).fetchone()[0]
         conn.close()
 
-    def cat_btn(code, fallback_label, icon="🟡"):
+    def cat_btn(code, fallback_label):
         c = cats.get(code)
-        title = c["name"] if c else fallback_label
-        stock = stocks.get(code, 0)
-        return make_btn(f"{icon} {title} ({stock})", callback_data=f"sel|{code}")
+        title = str(c["name"] if c else fallback_label).upper()
+        stock = int(stocks.get(code, 0))
+        icon = "⚡" if stock > 300 else "🔥"
+        return make_btn(f"/// {title} ({stock}) {icon}", callback_data=f"sel|{code}")
 
     markup = InlineKeyboardMarkup()
-    markup.row(cat_btn("tele", "Tài khoản Telegram", "⭐"))
+    markup.row(cat_btn("tele", "Tài khoản Telegram"))
     markup.row(
-        cat_btn("session", "Session", "🟡"),
-        cat_btn("proxy", "Proxy", "⚡"),
+        cat_btn("session", "Session"),
+        cat_btn("proxy", "Proxy"),
     )
     markup.row(
-        cat_btn("tool_tele", "Tool Telegram", "🔧"),
-        make_btn("🌐 Tên miền", url=SUPPORT_URL),
+        cat_btn("tool_tele", "Tool Telegram"),
+        make_btn("/// TÊN MIỀN", url=SUPPORT_URL),
     )
     markup.row(
-        cat_btn("nhom_tele", "Nhóm Telegram", "🟡"),
-        cat_btn("kenh_tele", "Kênh Telegram", "🔔"),
+        cat_btn("nhom_tele", "Nhóm Telegram"),
+        cat_btn("kenh_tele", "Kênh Telegram"),
     )
-    markup.row(cat_btn("vip_tele", "Nâng VIP & Tele VIP Sẵn 1 Tháng", "👑"))
-    markup.row(cat_btn("ai_vpn", "AI - Chat Gpt - Capcut - Vpn", "✨"))
+    markup.row(cat_btn("vip_tele", "Nâng VIP & Tele VIP Sẵn 1 Tháng"))
+    markup.row(cat_btn("ai_vpn", "AI - Chat Gpt - Capcut - Vpn"))
     markup.row(
-        make_btn("💰 Nạp VNĐ / USDT", callback_data="dep_menu"),
-        make_btn("💬 Liên hệ @linhhcc", url=SUPPORT_URL),
+        make_btn("/// NẠP TIỀN", callback_data="dep_menu"),
+        make_btn("GỬI TIN NHẮN ADMIN", url=SUPPORT_URL),
     )
-    markup.row(make_btn("Quay lại", callback_data="refresh_menu", style="danger"))
+    markup.row(make_btn("QUAY LẠI", callback_data="refresh_menu", style="danger"))
 
     text = (
-        f"👑 <b>SẢN PHẨM & DỊCH VỤ</b>\n"
+        f"<b>TÀI NGUYÊN CÓ SẴN (1 TRANG)</b>\n"
         f"━━━━━━━━━━━━━━━━━━\n"
-        f"🆔 ID: <code>{user['user_id']}</code>\n"
-        f"💰 Số dư: <b>{user['balance']:,}đ</b>\n"
-        f"━━━━━━━━━━━━━━━━━━\n"
-        f"👇 Chọn danh mục bên dưới:"
+        f"ID: <code>{user['user_id']}</code>\n"
+        f"SỐ DƯ: <b>{user['balance']:,}đ</b>"
     )
-
-
+    return text, markup
 def build_api_catalog_view(page=0, is_admin=False):
     items = supplier_get_products(only_in_stock=True)
     if not items:
         return None, None
 
-    cat_counts = {}
+    cat_stocks = {}
     for p in items:
         cname = p.get("category") or "Khác"
-        cat_counts[cname] = cat_counts.get(cname, 0) + 1
+        cat_stocks[cname] = cat_stocks.get(cname, 0) + int(p.get("stock", 0))
 
-    cat_names = list(cat_counts.keys())
+    cat_names = list(cat_stocks.keys())
     per_page = 9
     total_pages = max(1, (len(cat_names) + per_page - 1) // per_page)
     page = max(0, min(page, total_pages - 1))
     page_cats = cat_names[page * per_page : (page + 1) * per_page]
 
-    icons = ["👑", "🟡", "⚡", "🔧", "🌟", "🔔", "✨", "💰", "🎯"]
     btns = []
     for i, cname in enumerate(page_cats):
         real_idx = page * per_page + i
-        short_cat = cname[:22] + ("…" if len(cname) > 22 else "")
+        title_clean = _rename_cat(cname)
+        short_cat = title_clean[:20] + ("…" if len(title_clean) > 20 else "")
+        stock_icon = "⚡" if cat_stocks[cname] > 300 else "🔥"
         btns.append(
             make_btn(
-            _rename_cat(short_cat),
+                f"/// {short_cat} {stock_icon}",
                 callback_data=f"apicat|{real_idx}|0",
             )
         )
@@ -324,156 +331,94 @@ def build_api_catalog_view(page=0, is_admin=False):
     if total_pages > 1:
         nav = []
         if page > 0:
-            nav.append(make_btn(f"Trang {page}", callback_data=f"apipage|{page - 1}"))
+            nav.append(make_btn(f"TRANG {page}", callback_data=f"apipage|{page - 1}"))
         if page + 1 < total_pages:
-            nav.append(make_btn(f"Trang {page + 2}", callback_data=f"apipage|{page + 1}"))
+            nav.append(make_btn(f"TRANG {page + 2}", callback_data=f"apipage|{page + 1}"))
         if nav:
             markup.row(*nav)
 
-    markup.row(make_btn("Quay lại", callback_data="refresh_menu", style="danger"))
+    markup.row(make_btn("QUAY LẠI", callback_data="refresh_menu", style="danger"))
 
-    text = "👑 <b>Sản phẩm & Dịch vụ</b>\n\nChọn danh mục:"
+    text = f"<b>TÀI NGUYÊN CÓ SẴN ({total_pages} TRANG)</b>"
     if is_admin:
         bal = supplier_get_balance()
         if bal is not None:
             text += f"\n<i>[Ví nguồn: {bal:,}đ]</i>"
     return text, markup
-@bot.message_handler(commands=['loai_api'])
-def admin_count_api_groups(message):
-    if message.from_user.id != ADMIN_ID:
-        return
-    items = supplier_get_products(only_in_stock=True, force_refresh=True)
-    if not items:
-        bot.reply_to(message, "Kho API hiện chưa trả về sản phẩm còn hàng.")
-        return
-
-    rules = [
-        ("TikTok", ("tiktok", "tik tok")),
-        ("Telegram", ("telegram", "tele ", "tdata", "session")),
-        ("Instagram", ("instagram", "insta", "ig ")),
-        ("Facebook / Via", ("facebook", "via ", "clone fb", "bm ")),
-        ("Gmail / Google", ("gmail", "google", "gg ")),
-        ("Hotmail / Outlook", ("hotmail", "outlook", "live mail")),
-        ("Shopee / Sàn TMĐT", ("shopee", "lazada", "tiki")),
-        ("AI / VPN / Giải trí", ("chatgpt", "openai", "capcut", "canva", "netflix", "youtube", "vpn")),
-    ]
-
-    grouped = {}
-    for p in items:
-        haystack = (p.get("category", "") + " " + p.get("name", "")).lower()
-        matched_group = None
-        for label, kws in rules:
-            if any(k in haystack for k in kws):
-                matched_group = label
-                break
-        if not matched_group:
-            matched_group = f"Khác ({p.get('category') or 'Chưa phân loại'})"
-        grouped[matched_group] = grouped.get(matched_group, 0) + 1
-
-    lines = [f"<b>TỔNG HỢP {len(grouped)} LOẠI TÀI NGUYÊN ({len(items)} MÓN CÒN HÀNG)</b>"]
-    for idx, (label, count) in enumerate(sorted(grouped.items(), key=lambda x: -x[1]), start=1):
-        lines.append(f"{idx}. <b>{label}</b>: {count} mặt hàng")
-    bot.reply_to(message, "\n".join(lines), parse_mode="HTML")
-
-@bot.message_handler(commands=['kho_api'])
-def cmd_supplier_list(message):
-    text, markup = build_api_catalog_view(0, is_admin=(message.from_user.id == ADMIN_ID))
-    if not text:
-        bot.reply_to(message, "Chưa lấy được sản phẩm còn hàng từ kho API (kiểm tra SUPPLIER_API_KEY / log Render).")
-        return
-    bot.send_message(message.chat.id, text, reply_markup=markup, parse_mode="HTML")
-@bot.message_handler(commands=['loai_api'])
-def admin_count_api_groups(message):
-    if message.from_user.id != ADMIN_ID:
-        return
-    items = supplier_get_products(only_in_stock=True, force_refresh=True)
-    if not items:
-        bot.reply_to(message, "Kho API hiện chưa trả về sản phẩm còn hàng.")
-        return
-
-    rules = [
-        ("TikTok", ("tiktok", "tik tok")),
-        ("Telegram", ("telegram", "tele ", "tdata", "session")),
-        ("Instagram", ("instagram", "insta", "ig ")),
-        ("Facebook / Via", ("facebook", "via ", "clone fb", "bm ")),
-        ("Gmail / Google", ("gmail", "google", "gg ")),
-        ("Hotmail / Outlook", ("hotmail", "outlook", "live mail")),
-        ("Shopee / Sàn TMĐT", ("shopee", "lazada", "tiki")),
-        ("AI / VPN / Giải trí", ("chatgpt", "openai", "capcut", "canva", "netflix", "youtube", "vpn")),
-    ]
-
-    grouped = {}
-    for p in items:
-        haystack = (p.get("category", "") + " " + p.get("name", "")).lower()
-        matched_group = None
-        for label, kws in rules:
-            if any(k in haystack for k in kws):
-                matched_group = label
-                break
-        if not matched_group:
-            matched_group = f"Khác ({p.get('category') or 'Chưa phân loại'})"
-        grouped[matched_group] = grouped.get(matched_group, 0) + 1
-
-    lines = [f"<b>TỔNG HỢP {len(grouped)} LOẠI TÀI NGUYÊN ({len(items)} MÓN CÒN HÀNG)</b>"]
-    for idx, (label, count) in enumerate(sorted(grouped.items(), key=lambda x: -x[1]), start=1):
-        lines.append(f"{idx}. <b>{label}</b>: {count} mặt hàng")
-    bot.reply_to(message, "\n".join(lines), parse_mode="HTML")
-
-    if total_pages > 1:
-        nav = []
-        if page > 0:
-            nav.append(make_btn("Quay lại", callback_data=f"ttgroup|{page - 1}", style="danger"))
-        if page + 1 < total_pages:
-            nav.append(make_btn(f"Trang {page + 2}", callback_data=f"ttgroup|{page + 1}"))
-        if nav:
-            markup.row(*nav)
 
 def build_kenh_tiktok_view(page=0):
-    title = "Kênh Tiktok"
     items = supplier_get_products(only_in_stock=True)
     matched = [
         p for p in items
         if any(k in (p.get("category", "") + " " + p.get("name", "")).lower() for k in ("tiktok", "tik tok"))
     ]
     if not matched:
-        return f"👑 <b>{title}</b>\n\nHiện tạm hết hàng.", None
+        return "<b>KÊNH TIKTOK</b>\n\nHiện tạm hết hàng.", None
 
     per_page = 8
     total_pages = max(1, (len(matched) + per_page - 1) // per_page)
     page = max(0, min(page, total_pages - 1))
     chunk = matched[page * per_page : (page + 1) * per_page]
 
-    lines = [
-        f"👑 <b>{title}</b>",
-        f"Trang <b>{page + 1}/{total_pages}</b> ({len(matched)} sản phẩm)",
-        "━━━━━━━━━━━━━━━━━━",
-    ]
-    num_btns = []
-    start_idx = page * per_page + 1
-    for i, p in enumerate(chunk):
-        num = start_idx + i
-        clean_name = p["name"].replace("&amp;", "&").replace("<", "&lt;").replace(">", "&gt;")
-        lines.append(
-            f"<b>{num}.</b> {clean_name}\n"
-            f"    💰 <code>{p['sell_price']:,}đ</code> | Còn: <b>{p['stock']}</b>"
-        )
-        num_btns.append(make_btn(f"🟡 Mua {num}", callback_data=f"apibuy|{p['id']}|1"))
-
     markup = InlineKeyboardMarkup()
-    for pos in range(0, len(num_btns), 4):
-        markup.row(*num_btns[pos : pos + 4])
+    for p in chunk:
+        icon = "⚡" if int(p.get("stock", 0)) > 300 else "🔥"
+        clean_name = str(p["name"]).replace("&amp;", "&").strip().upper()
+        short_name = clean_name[:22] + ("…" if len(clean_name) > 22 else "")
+        markup.row(
+            make_btn(
+                f"/// {short_name} {p['sell_price']:,}Đ ({p['stock']}) {icon}",
+                callback_data=f"apibuy|{p['id']}|1",
+            )
+        )
 
     if total_pages > 1:
         nav = []
         if page > 0:
-            nav.append(make_btn("Quay lại", callback_data=f"ttgroup|{page - 1}", style="danger"))
+            nav.append(make_btn(f"TRANG {page}", callback_data=f"ttgroup|{page - 1}"))
         if page + 1 < total_pages:
-            nav.append(make_btn(f"Trang {page + 2}", callback_data=f"ttgroup|{page + 1}"))
+            nav.append(make_btn(f"TRANG {page + 2}", callback_data=f"ttgroup|{page + 1}"))
         if nav:
             markup.row(*nav)
 
-    text = "\n".join(lines)
+    text = f"<b>KÊNH TIKTOK ({total_pages} TRANG)</b>"
     return text, markup
+@bot.message_handler(commands=['loai_api'])
+def admin_count_api_groups(message):
+    if message.from_user.id != ADMIN_ID:
+        return
+    items = supplier_get_products(only_in_stock=True, force_refresh=True)
+    if not items:
+        bot.reply_to(message, "Kho API hiện chưa trả về sản phẩm còn hàng.")
+        return
+
+    rules = [
+        ("TikTok", ("tiktok", "tik tok")),
+        ("Telegram", ("telegram", "tele ", "tdata", "session")),
+        ("Instagram", ("instagram", "insta", "ig ")),
+        ("Facebook / Via", ("facebook", "via ", "clone fb", "bm ")),
+        ("Gmail / Google", ("gmail", "google", "gg ")),
+        ("Hotmail / Outlook", ("hotmail", "outlook", "live mail")),
+        ("Shopee / Sàn TMĐT", ("shopee", "lazada", "tiki")),
+        ("AI / VPN / Giải trí", ("chatgpt", "openai", "capcut", "canva", "netflix", "youtube", "vpn")),
+    ]
+
+    grouped = {}
+    for p in items:
+        haystack = (p.get("category", "") + " " + p.get("name", "")).lower()
+        matched_group = None
+        for label, kws in rules:
+            if any(k in haystack for k in kws):
+                matched_group = label
+                break
+        if not matched_group:
+            matched_group = f"Khác ({p.get('category') or 'Chưa phân loại'})"
+        grouped[matched_group] = grouped.get(matched_group, 0) + 1
+
+    lines = [f"<b>TỔNG HỢP {len(grouped)} LOẠI TÀI NGUYÊN ({len(items)} MÓN CÒN HÀNG)</b>"]
+    for idx, (label, count) in enumerate(sorted(grouped.items(), key=lambda x: -x[1]), start=1):
+        lines.append(f"{idx}. <b>{label.upper()}</b>: {count} mặt hàng")
+    bot.reply_to(message, "\n".join(lines), parse_mode="HTML")
 
 @bot.message_handler(commands=['khotainguyen', 'kho_api'])
 def cmd_menu_full_stock(message):
@@ -486,12 +431,12 @@ def cmd_menu_full_stock(message):
 def cmd_menu_naptien(message):
     markup = InlineKeyboardMarkup(row_width=1)
     markup.add(
-        make_btn("💰 Chuyển khoản Ngân hàng (VietQR 24/7)", callback_data="dep_vnd"),
-        make_btn("⚡ Nạp USDT (BEP20 / TRC20)", callback_data="dep_usdt"),
+        make_btn("QR", callback_data="dep_vnd"),
+        make_btn("USDT", callback_data="dep_usdt"),
     )
     bot.send_message(
         message.chat.id,
-        "👑 <b>Chọn phương thức nạp tiền tự động:</b>",
+        "<b>HÌNH THỨC THANH TOÁN</b>\n⬇️",
         reply_markup=markup,
         parse_mode="HTML",
     )
@@ -500,16 +445,14 @@ def cmd_menu_naptien(message):
 def cmd_menu_admin(message):
     markup = InlineKeyboardMarkup(row_width=1)
     markup.add(
-        make_btn("💬 Liên hệ Admin @linhhcc", url="https://t.me"),
+        make_btn("GỬI TIN NHẮN ADMIN", url=SUPPORT_URL),
     )
     bot.send_message(
         message.chat.id,
-        "👑 <b>Liên hệ Admin @linhhcc:</b>\nBấm nút bên dưới để nhắn tin trực tiếp.",
+        "Telegram— @linhhcc\nZalo— 0787789195",
         reply_markup=markup,
         parse_mode="HTML",
     )
-
-
 @bot.callback_query_handler(func=lambda call: True)
 def callback_handler(call):
     uid = call.from_user.id
@@ -533,12 +476,12 @@ def callback_handler(call):
     if call.data == "dep_menu":
         markup = InlineKeyboardMarkup(row_width=1)
         markup.add(
-            InlineKeyboardButton("Chuyen khoan Ngan hang (VietQR 24/7)", callback_data="dep_vnd"),
-            InlineKeyboardButton("Nap USDT (BEP20 / TRC20)", callback_data="dep_usdt"),
+            make_btn("QR", callback_data="dep_vnd"),
+            make_btn("USDT", callback_data="dep_usdt"),
         )
         bot.send_message(
             call.message.chat.id,
-            "<b>Chon phuong thuc nap tien tu dong:</b>",
+            "<b>HÌNH THỨC THANH TOÁN</b>\n⬇️",
             reply_markup=markup,
             parse_mode="HTML",
         )
@@ -546,13 +489,14 @@ def callback_handler(call):
 
     if call.data == "dep_vnd":
         memo = f"NAP{uid}"
-        import base64
         caption = (
-            f"STK● <code>071020259999</code>\n"
-            f"ND 'bắt buộc'● <code>{memo}</code>\n"
-            f'NGÂN HÀNG● STB " sacombank"'
+            "<b>THANH TOÁN TỰ ĐỘNG</b>\n"
+            "nhập chính xác nội dung nhé!\n\n"
+            '"chạm STK hoặc nội dung để copy"\n'
+            "Số tài khoản● <code>071020259999</code>\n"
+            f"Nội dung bắt buộc● <code>{memo}</code>\n"
+            'Ngân hàng● STB " sacombank"'
         )
-
         try:
             api_host = "api" + "." + "vietqr" + "." + "io"
             resp = requests.post(
@@ -563,7 +507,7 @@ def callback_handler(call):
                     "acqId": 970403 if str(BANK_ID).strip().upper() == "STB" else str(BANK_ID).strip(),
                     "addInfo": memo,
                     "format": "text",
-                    "template": "compact2",
+                    "template": "qr_only",
                 },
                 timeout=12,
             ).json()
@@ -599,7 +543,6 @@ def callback_handler(call):
         except Exception as e:
             bot.send_message(call.message.chat.id, f"Loi hien vi USDT: {e}")
         return
-
     if call.data.startswith("sel|"):
         code = call.data.split("|")[1]
         cat = get_category(code)
@@ -618,15 +561,15 @@ def callback_handler(call):
             return
         markup = InlineKeyboardMarkup(row_width=3)
         markup.add(
-            InlineKeyboardButton("Mua 1", callback_data=f"buy|{code}|1"),
-            InlineKeyboardButton("Mua 5", callback_data=f"buy|{code}|5"),
-            InlineKeyboardButton("Mua 10", callback_data=f"buy|{code}|10"),
-            InlineKeyboardButton("Mua 20", callback_data=f"buy|{code}|20"),
-            InlineKeyboardButton("Mua 50", callback_data=f"buy|{code}|50"),
+            make_btn("MUA 1", callback_data=f"buy|{code}|1"),
+            make_btn("MUA 5", callback_data=f"buy|{code}|5"),
+            make_btn("MUA 10", callback_data=f"buy|{code}|10"),
+            make_btn("MUA 20", callback_data=f"buy|{code}|20"),
+            make_btn("MUA 50", callback_data=f"buy|{code}|50"),
         )
         bot.send_message(
             call.message.chat.id,
-            f"San pham: <b>{cat['name']}</b> (Ton kho: <code>{stock}</code>)\n"
+            f"<b>{str(cat['name']).upper()}</b> (Ton kho: <code>{stock}</code>)\n"
             f"Don gia: <code>{cat['price']:,}d</code>\nChon so luong muon mua:",
             reply_markup=markup,
             parse_mode="HTML",
@@ -668,7 +611,6 @@ def callback_handler(call):
         bot.answer_callback_query(call.id)
         return
 
-
     if call.data.startswith("apicat|"):
         bot.answer_callback_query(call.id, "Đang tải sản phẩm...")
         try:
@@ -689,24 +631,26 @@ def callback_handler(call):
 
             markup = InlineKeyboardMarkup()
             for p in chunk:
-                label = p["name"][:26] + ("…" if len(p["name"]) > 26 else "")
+                icon = "⚡" if int(p.get("stock", 0)) > 300 else "🔥"
+                clean_name = str(p["name"]).replace("&amp;", "&").strip().upper()
+                label = clean_name[:22] + ("…" if len(clean_name) > 22 else "")
                 markup.row(
                     make_btn(
-                        f"🟡 {label} • {p['sell_price']:,}đ ({p['stock']})",
+                        f"/// {label} {p['sell_price']:,}Đ ({p['stock']}) {icon}",
                         callback_data=f"apibuy|{p['id']}|1",
                     )
                 )
-    if total_pages > 1:
-        nav = []
-        if page > 0:
-            nav.append(make_btn(f"Trang {page}", callback_data=f"apipage|{page - 1}"))
-        if page + 1 < total_pages:
-            nav.append(make_btn(f"Trang {page + 2}", callback_data=f"apipage|{page + 1}"))
-        if nav:
-            markup.row(*nav)
-            markup.row(make_btn("Quay lại", callback_data="apipage|0", style="danger"))
+            if total_pages > 1:
+                nav = []
+                if sub_page > 0:
+                    nav.append(make_btn(f"TRANG {sub_page}", callback_data=f"apicat|{cat_idx}|{sub_page - 1}"))
+                if sub_page + 1 < total_pages:
+                    nav.append(make_btn(f"TRANG {sub_page + 2}", callback_data=f"apicat|{cat_idx}|{sub_page + 1}"))
+                if nav:
+                    markup.row(*nav)
+            markup.row(make_btn("QUAY LẠI", callback_data="apipage|0", style="danger"))
 
-            text = f"👑 <b>{chosen}</b>\n\nChọn sản phẩm:"
+            text = f"<b>{_rename_cat(chosen)} ({total_pages} TRANG)</b>"
             bot.edit_message_text(
                 text,
                 chat_id=call.message.chat.id,
@@ -718,7 +662,6 @@ def callback_handler(call):
             print("apicat error:", e)
             bot.send_message(call.message.chat.id, f"Lỗi mở danh mục: {e}")
         return
-
     if call.data.startswith("apibuy|"):
         _, pid, qty_str = call.data.split("|")
         qty = int(qty_str)
@@ -807,24 +750,13 @@ def callback_handler(call):
         file_items = [x for x in items if x["is_file"] == 1]
         text_items = [x for x in items if x["is_file"] == 0]
         for item in file_items:
-            bot.send_document(call.message.chat.id, item["data"])
-            time.sleep(0.3)
-        if text_items:
-            raw_text = "\n".join([x["data"] for x in text_items])
-            if len(text_items) <= 15:
-                bot.send_message(
-                    call.message.chat.id,
-                    f"<b>DANH SACH {cat['name']} ({len(text_items)}):</b>\n<pre>{raw_text}</pre>",
-                    parse_mode="HTML",
-                )
-            else:
-                file_obj = io.BytesIO(raw_text.encode("utf-8"))
-                file_obj.name = f"{code}_{len(text_items)}pcs_{uid}.txt"
                 bot.send_document(
                     call.message.chat.id,
                     file_obj,
                     caption=f"File chua {len(text_items)} {cat['name']} cua ban.",
                 )
+
+@bot.message_handler(commands=['admin'])
 def admin_help(message):
     if message.from_user.id != ADMIN_ID:
         return
