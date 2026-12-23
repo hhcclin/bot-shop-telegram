@@ -307,7 +307,7 @@ def build_api_catalog_view(page=0, is_admin=False):
         short_cat = cname[:22] + ("…" if len(cname) > 22 else "")
         btns.append(
             make_btn(
-                f"{icons[i % len(icons)]} {short_cat}",
+            _rename_cat(short_cat),
                 callback_data=f"apicat|{real_idx}|0",
             )
         )
@@ -324,9 +324,9 @@ def build_api_catalog_view(page=0, is_admin=False):
     if total_pages > 1:
         nav = []
         if page > 0:
-            nav.append(make_btn("⬅️ Trước", callback_data=f"apipage|{page - 1}"))
+            nav.append(make_btn(f"Trang {page}", callback_data=f"apipage|{page - 1}"))
         if page + 1 < total_pages:
-            nav.append(make_btn("Sau ➡️", callback_data=f"apipage|{page + 1}"))
+            nav.append(make_btn(f"Trang {page + 2}", callback_data=f"apipage|{page + 1}"))
         if nav:
             markup.row(*nav)
 
@@ -548,12 +548,11 @@ def callback_handler(call):
         memo = f"NAP{uid}"
         import base64
         caption = (
-            f"<b>NẠP TIỀN NGÂN HÀNG TỰ ĐỘNG</b>\n"
-            f"- Ngân hàng: <code>{BANK_ID}</code>\n"
-            f"- Số tài khoản: <code>{BANK_ACC}</code>\n"
-            f"- Nội dung bắt buộc: <code>{memo}</code>\n\n"
-            f"<i>Hệ thống tự động cộng tiền khi chuyển đúng nội dung.</i>"
+            f"STK● <code>071020259999</code>\n"
+            f"ND 'bắt buộc'● <code>{memo}</code>\n"
+            f'NGÂN HÀNG● STB " sacombank"'
         )
+
         try:
             api_host = "api" + "." + "vietqr" + "." + "io"
             resp = requests.post(
@@ -697,14 +696,14 @@ def callback_handler(call):
                         callback_data=f"apibuy|{p['id']}|1",
                     )
                 )
-            if total_pages > 1:
-                nav = []
-                if sub_page > 0:
-                    nav.append(make_btn("⬅️ Trước", callback_data=f"apicat|{cat_idx}|{sub_page - 1}"))
-                if sub_page + 1 < total_pages:
-                    nav.append(make_btn("Sau ➡️", callback_data=f"apicat|{cat_idx}|{sub_page + 1}"))
-                if nav:
-                    markup.row(*nav)
+    if total_pages > 1:
+        nav = []
+        if page > 0:
+            nav.append(make_btn(f"Trang {page}", callback_data=f"apipage|{page - 1}"))
+        if page + 1 < total_pages:
+            nav.append(make_btn(f"Trang {page + 2}", callback_data=f"apipage|{page + 1}"))
+        if nav:
+            markup.row(*nav)
             markup.row(make_btn("Quay lại", callback_data="apipage|0", style="danger"))
 
             text = f"👑 <b>{chosen}</b>\n\nChọn sản phẩm:"
