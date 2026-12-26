@@ -967,6 +967,32 @@ def admin_stats(message):
         conn.close()
     text = f"<b>THONG KE HE THONG</b>\nTong thanh vien: <code>{total_users}</code>\n----------------------\n" + "\n".join(stat_lines)
     bot.reply_to(message, text, parse_mode="HTML")
+@bot.message_handler(commands=['khach', 'users'])
+def admin_list_users(message):
+    if message.from_user.id != ADMIN_ID:
+        return
+    with db_lock:
+        conn = get_db()
+        rows = conn.execute("SELECT user_id, balance FROM users ORDER BY rowid DESC").fetchall()
+        conn.close()
+
+    if not rows:
+        bot.reply_to(message, "📭 Chưa có khách hàng nào ghé qua Bot.")
+        return
+
+    header = f"👥 <b>DANH SÁCH KHÁCH ĐÃ GHÉ BOT ({len(rows)} người):</b>\n━━━━━━━━━━━━━━━━━━\n"
+    chunk = header
+    for idx, r in enumerate(rows, 1):
+        uid_val = r[0] if not isinstance(r, dict) else r.get("user_id")
+        bal_val = r[1] if not isinstance(r, dict) else r.get("balance", 0)
+        line = f"{idx}. ID: <code>{uid_val}</code> | Số dư: <b>{int(bal_val or 0):,}đ</b>\n"
+        if len(chunk) + len(line) > 3800:
+            bot.send_message(message.chat.id, chunk, parse_mode="HTML")
+            chunk = ""
+        chunk += line
+    if chunk:
+        bot.send_message(message.chat.id, chunk, parse_mode="HTML")
+
 @bot.message_handler(commands=['start', 'menu', 'help'])
 def cmd_start_welcome(message):
     uid = message.from_user.id
