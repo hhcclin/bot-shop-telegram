@@ -945,6 +945,49 @@ def admin_stats(message):
         conn.close()
     text = f"<b>THONG KE HE THONG</b>\nTong thanh vien: <code>{total_users}</code>\n----------------------\n" + "\n".join(stat_lines)
     bot.reply_to(message, text, parse_mode="HTML")
+@bot.message_handler(commands=['start', 'menu', 'help'])
+def cmd_start_welcome(message):
+    uid = message.from_user.id
+    ten_khach = (message.from_user.first_name or "bạn").replace("<", "").replace(">", "")
+    user = get_user(uid)
+
+    welcome_text = (
+        f"👋 <b>CHÀO MỪNG {ten_khach.upper()} ĐẾN VỚI HỆ THỐNG TỰ ĐỘNG!</b>\n"
+        f"━━━━━━━━━━━━━━━━━━\n"
+        f"• ID tài khoản: <code>{uid}</code>\n"
+        f"• Số dư hiện tại: <b>{user['balance']:,}đ</b>\n\n"
+        f"📌 <b>Hướng dẫn nhanh:</b>\n"
+        f"1. Bấm <b>NẠP TIỀN</b> để quét mã QR / USDT (cộng tự động 24/7).\n"
+        f"2. Chọn danh mục tài nguyên bên dưới để mua và nhận hàng ngay lập tức.\n"
+        f"3. Cần hỗ trợ riêng, bấm <b>GỬI TIN NHẮN ADMIN</b>."
+    )
+    bot.send_message(message.chat.id, welcome_text, parse_mode="HTML")
+
+    text, markup = build_api_catalog_view(0, is_admin=(uid == ADMIN_ID))
+    if not text:
+        text, markup = build_customer_menu(uid)
+    bot.send_message(message.chat.id, text, reply_markup=markup, parse_mode="HTML")
+
+@bot.message_handler(func=lambda message: True, content_types=['text'])
+def auto_reply_fallback(message):
+    if message.text and message.text.startswith("/"):
+        return
+    uid = message.from_user.id
+    user = get_user(uid)
+    markup = InlineKeyboardMarkup(row_width=1)
+    markup.add(
+        make_btn("/// KHO TÀI NGUYÊN", callback_data="apipage|0"),
+        make_btn("/// NẠP TIỀN TỰ ĐỘNG", callback_data="dep_menu"),
+        make_btn("GỬI TIN NHẮN ADMIN", url=SUPPORT_URL),
+    )
+    bot.reply_to(
+        message,
+        f"✅ <b>Hệ thống đã nhận tin nhắn của bạn!</b>\n"
+        f"• ID: <code>{uid}</code> | Số dư: <b>{user['balance']:,}đ</b>\n\n"
+        f"Vui lòng chọn nhanh chức năng bên dưới hoặc bấm <b>GỬI TIN NHẮN ADMIN</b> để được hỗ trợ trực tiếp:",
+        reply_markup=markup,
+        parse_mode="HTML",
+    )
 
 @app.route("/webhook/sepay", methods=["POST"])
 def sepay_webhook():
