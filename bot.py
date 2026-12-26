@@ -314,7 +314,7 @@ def build_api_catalog_view(page=0, is_admin=False):
         stock_icon = "⚡" if cat_stocks[cname] > 300 else "🔥"
         btns.append(
             make_btn(
-                f"/// {short_cat} {stock_icon}",
+                f"{short_cat} {stock_icon}",
                 callback_data=f"apicat|{real_idx}|0",
             )
         )
@@ -363,11 +363,14 @@ def build_kenh_tiktok_view(page=0):
     markup = InlineKeyboardMarkup()
     for p in chunk:
         icon = "⚡" if int(p.get("stock", 0)) > 300 else "🔥"
-        clean_name = str(p["name"]).replace("&amp;", "&").strip().upper()
-        short_name = clean_name[:22] + ("…" if len(clean_name) > 22 else "")
+        clean_name = (
+            str(p["name"]).replace("&amp;", "&").strip().upper()
+            .replace("ACC TIKTOK ", "").replace("ACC TITKOK ", "").strip()
+        )
+        short_name = clean_name[:18] + ("…" if len(clean_name) > 18 else "")
         markup.row(
             make_btn(
-                f"/// {short_name} {p['sell_price']:,}Đ ({p['stock']}) {icon}",
+                f"{short_name} - {p['sell_price']:,}Đ ({p['stock']}) {icon}",
                 callback_data=f"apibuy|{p['id']}|1",
             )
         )
@@ -632,11 +635,14 @@ def callback_handler(call):
             markup = InlineKeyboardMarkup()
             for p in chunk:
                 icon = "⚡" if int(p.get("stock", 0)) > 300 else "🔥"
-                clean_name = str(p["name"]).replace("&amp;", "&").strip().upper()
-                label = clean_name[:22] + ("…" if len(clean_name) > 22 else "")
+                clean_name = (
+                    str(p["name"]).replace("&amp;", "&").strip().upper()
+                    .replace("ACC TIKTOK ", "").replace("ACC TITKOK ", "").strip()
+                )
+                label = clean_name[:18] + ("…" if len(clean_name) > 18 else "")
                 markup.row(
                     make_btn(
-                        f"/// {label} {p['sell_price']:,}Đ ({p['stock']}) {icon}",
+                        f"{label} - {p['sell_price']:,}Đ ({p['stock']}) {icon}",
                         callback_data=f"apibuy|{p['id']}|1",
                     )
                 )
