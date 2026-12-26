@@ -669,6 +669,28 @@ def callback_handler(call):
         if not target or target["stock"] < qty:
             bot.answer_callback_query(call.id, "San pham tam het hang o kho nguon!", show_alert=True)
             return
+
+        total_sell = target["sell_price"] * qty
+        if user["balance"] < total_sell:
+            bot.answer_callback_query(
+                call.id,
+                f"Thieu {total_sell - user['balance']:,}d! Vui long nap them.",
+                show_alert=True,
+            )
+            return
+
+        src_bal = supplier_get_balance()
+        need_cost = target["base_price"] * qty
+        if src_bal is not None and src_bal < need_cost:
+            bot.answer_callback_query(call.id, "Kho tam bao tri, vui long thu lai sau!", show_alert=True)
+            bot.send_message(
+                ADMIN_ID,
+                f"⚠️ KHÁCH ĐỦ TIỀN ĐẶT ĐƠN NHƯNG VÍ NGUỒN THIẾU:\n"
+                f"• Khách ID: <code>{uid}</code>\n"
+                f"• SP #{pid} (SL: {qty}) | Cần vốn: {need_cost:,}đ | Ví nguồn còn: {src_bal:,}đ",
+                parse_mode="HTML",
+            )
+            return
         src_bal = supplier_get_balance()
         need_cost = target["base_price"] * qty
         if src_bal is not None and src_bal < need_cost:
