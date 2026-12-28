@@ -70,15 +70,15 @@ def send_smm_order(service_id, link, quantity, minutes=None):
 
 def calculate_sell_price(rate_per_unit, quantity, minutes=1):
     multiplier = int(minutes) if minutes else 1
-    rate_vnd = float(rate_per_unit)
-
-    # 1. Tính tiền gốc theo đơn giá VNĐ từ trang chủ tangmatlive.org
+    
+    # Hệ số quy đổi chính xác từ rate API V2 sang giá VNĐ hiển thị trên web tangmatlive.org
+    WEB_SCALE = 26.0
+    
+    rate_vnd = float(rate_per_unit) * WEB_SCALE
     base_cost = rate_vnd * int(quantity) * multiplier
     
-    # 2. Cộng thêm 25% tiền lời (VD: gốc 15đ -> lời 3.75đ -> bán 18.75đ)
-    profit_percent = 25.0
-    sell_price = base_cost * (1 + profit_percent / 100.0)
-    
+    # Cộng thêm 25% tiền lời (VD: web 10.5đ -> bot bán 13.125đ -> 500 cái = 6,563đ)
+    sell_price = base_cost * 1.25
     return math.ceil(sell_price)
 
 # ==========================================================
