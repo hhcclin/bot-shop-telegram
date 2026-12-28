@@ -68,16 +68,18 @@ def send_smm_order(service_id, link, quantity, minutes=None):
     except Exception as e:
         return {"error": str(e)}
 
-def calculate_sell_price(rate_per_1000, quantity, minutes=1):
+def calculate_sell_price(rate_per_unit, quantity, minutes=1):
     multiplier = int(minutes) if minutes else 1
-    rate_vnd = float(rate_per_1000)
+    rate_vnd = float(rate_per_unit)
 
-    # Tính giá gốc VNĐ trực tiếp từ trang chủ tangmatlive.org
-    base_cost = (rate_vnd / 1000.0) * int(quantity) * multiplier
+    # 1. Tính tiền gốc theo đơn giá VNĐ từ trang chủ tangmatlive.org
+    base_cost = rate_vnd * int(quantity) * multiplier
     
-    # Cộng thêm 25,000đ tiền lời vào mỗi đơn hàng
-    profit = float(os.getenv("MARKUP_VALUE", "25000"))
-    return math.ceil(base_cost + profit)
+    # 2. Cộng thêm 25% tiền lời (VD: gốc 15đ -> lời 3.75đ -> bán 18.75đ)
+    profit_percent = 25.0
+    sell_price = base_cost * (1 + profit_percent / 100.0)
+    
+    return math.ceil(sell_price)
 
 # ==========================================================
 # 2. HÀM ĐỒNG BỘ VÍ TIỀN SQLITE VỚI BOT.PY
