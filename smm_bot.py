@@ -6,10 +6,17 @@ from telebot import types
 
 SMM_API_URL = os.getenv("SMM_API_URL", "https://tangmatlive.org")
 SMM_API_KEY = os.getenv("SMM_API_KEY")
-MARKUP_MODE = os.getenv("MARKUP_MODE", "percent")
-MARKUP_VALUE = float(os.getenv("MARKUP_VALUE", "20"))
 
 user_orders = {}
+
+# 5 danh mục chính theo menu web của bạn
+TIKTOK_CATEGORIES = {
+    "like": ("❤️ Tim / Like TikTok", ["like", "tim"]),
+    "view": ("👁 Tăng lượt xem video", ["view", "lượt xem"]),
+    "follow": ("➕ Tăng người theo dõi", ["follow", "người theo dõi", "fl"]),
+    "comment": ("💬 Tăng bình luận video", ["comment", "bình luận"]),
+    "live": ("🔴 Tăng mắt livestream", ["live", "livestream", "mắt"])
+}
 
 def _get_api_url():
     url = (SMM_API_URL or "https://tangmatlive.org").strip().rstrip("/")
@@ -20,7 +27,7 @@ def _get_api_url():
 # ==========================================================
 # 1. CÁC HÀM GỌI API TANGMATLIVE.ORG
 # ==========================================================
-def fetch_tiktok_live_services():
+def fetch_all_tiktok_services():
     payload = {
         "key": (SMM_API_KEY or "").strip(),
         "action": "services",
@@ -33,7 +40,6 @@ def fetch_tiktok_live_services():
         r = requests.post(_get_api_url(), data=payload, headers=headers, timeout=15)
         res = r.json()
         if not isinstance(res, list):
-            print("SMM API ERROR RESPONSE:", res, flush=True)
             return []
         
         tiktok_services = []
@@ -43,12 +49,27 @@ def fetch_tiktok_live_services():
             plat = str(s.get("platform", "")).lower()
             text = (str(s.get("name", "")) + " " + str(s.get("category", ""))).lower()
             if "tiktok" in plat or "tiktok" in text:
-                if any(k in text for k in ["live", "mắt", "follow", "fl", "theo dõi", "view"]):
-                    tiktok_services.append(s)
+                tiktok_services.append(s)
         return tiktok_services
     except Exception as e:
         print("SMM SERVICES ERR:", e, flush=True)
         return []
+
+def get_services_by_cat(cat_key):
+    all_sv = fetch_all_tiktok_services()
+    _, keywords = TIKTOK_CATEGORIES.get(cat_key, ("", []))
+    matched = []
+    for s in all_sv:
+        text = (str(s.get("name", "")) + " " + str(s.get("category", ""))).lower()
+        # Tách riêng gói Livestream để không bị lẫn với Like/Comment thường
+        is_live_item = ("live" in text or "livestream" in text or "mắt" in text or str(s.get("type", "")) == "LiveStream")
+        if cat_key == "live":
+            if is_live_item:
+                matched.append(s)
+        else:
+            if not is_live_item and any(k in text for k in keywords):
+                matched.append(s)
+    return matched
 
 def send_smm_order(service_id, link, quantity, minutes=None):
     payload = {
@@ -70,15 +91,10 @@ def send_smm_order(service_id, link, quantity, minutes=None):
 
 def calculate_sell_price(rate_per_unit, quantity, minutes=1):
     multiplier = int(minutes) if minutes else 1
-    
-    # Hệ số quy đổi chính xác từ rate API V2 sang giá VNĐ hiển thị trên web tangmatlive.org
     WEB_SCALE = 26.0
-    
     rate_vnd = float(rate_per_unit) * WEB_SCALE
     base_cost = rate_vnd * int(quantity) * multiplier
-    
-    # Cộng thêm 25% tiền lời (VD: web 10.5đ -> bot bán 13.125đ -> 500 cái = 6,563đ)
-    sell_price = base_cost * 1.25
+    sell_price = base_cost * 1.25  # Cộng 25% lời
     return math.ceil(sell_price)
 
 # ==========================================================
@@ -129,19 +145,74 @@ def refund_user_balance(uid: int, amount: int, get_db, db_lock):
         conn.close()
 
 # ==========================================================
-# 3. LUỒNG XỬ LÝ GIAO DIỆN & ĐẶT ĐƠN TRÊN TELEGRAM
+# 3. MENU 5 DANH MỤC & LUỒNG ĐẶT ĐƠN
 # ==========================================================
+def send_tiktok_category_menu(bot: telebot.TeleBot, chat_id: int, edit_msg_id: int = None):
+    markup = types.InlineKeyboardMarkup(row_width=1)
+    for key, (label, _) in TIKTOK_CATEGORIES.items():
+        markup.add(types.InlineKeyboardButton(label, callback_data=f"smmcat|{key}"))
+
+    text = (
+        "🎵 <b>DỊCH VỤ TĂNG TƯƠNG TÁC TIKTOK</b>\n"
+        "Vui lòng chọn loại dịch vụ bạn cần bên dưới:"
+    )
+    if edit_msg_id:
+        bot.edit_message_text(text, chat_id, edit_msg_id, parse_mode="HTML", reply_markup=markup)
+    else:
+        bot.send_message(chat_id, text, parse_mode="HTML", reply_markup=markup)
+
 def register_buff_live_handlers(bot: telebot.TeleBot, get_db, db_lock):
 
-    # Bước 1: Khách chọn 1 gói dịch vụ từ danh sách
+    # Bước 1: Khách bấm vào 1 trong 5 danh mục -> Hiện danh sách gói của mục đó
+    @bot.callback_query_handler(func=lambda call: call.data.startswith("smmcat|"))
+    def show_category_services(call):
+        bot.answer_callback_query(call.id)
+        cat_key = call.data.split("|")[1]
+        cat_title = TIKTOK_CATEGORIES.get(cat_key, ("Dịch vụ TikTok", []))[0]
+        chat_id = call.message.chat.id
+        msg_id = call.message.message_id
+
+        bot.edit_message_text(f"⏳ Đang tải danh sách gói <b>{cat_title}</b>...", chat_id, msg_id, parse_mode="HTML")
+        services = get_services_by_cat(cat_key)
+
+        if not services:
+            markup = types.InlineKeyboardMarkup()
+            markup.add(types.InlineKeyboardButton("🔙 QUAY LẠI DANH MỤC", callback_data="smm_back_cats"))
+            bot.edit_message_text(
+                f"❌ Hiện chưa có gói nào khả dụng cho mục <b>{cat_title}</b>.",
+                chat_id, msg_id, parse_mode="HTML", reply_markup=markup
+            )
+            return
+
+        markup = types.InlineKeyboardMarkup(row_width=1)
+        for s in services[:20]:
+            min_order = max(500, int(s["min"]))
+            sample_price = calculate_sell_price(s["rate"], min_order)
+            btn_text = f"[{sample_price:,}đ/{min_order}] {s['name']}"
+            cb_data = f"buylive|{s['service']}|{s['rate']}|{min_order}|{s['max']}"
+            markup.add(types.InlineKeyboardButton(btn_text, callback_data=cb_data))
+
+        markup.add(types.InlineKeyboardButton("🔙 QUAY LẠI DANH MỤC", callback_data="smm_back_cats"))
+
+        bot.edit_message_text(
+            f"<b>{cat_title}</b>\n"
+            f"Chọn gói server phù hợp bên dưới (Tối thiểu 500):",
+            chat_id, msg_id, parse_mode="HTML", reply_markup=markup
+        )
+
+    @bot.callback_query_handler(func=lambda call: call.data == "smm_back_cats")
+    def back_to_categories(call):
+        bot.answer_callback_query(call.id)
+        send_tiktok_category_menu(bot, call.message.chat.id, call.message.message_id)
+
+    # Bước 2: Khách chọn 1 gói cụ thể
     @bot.callback_query_handler(func=lambda call: call.data.startswith("buylive|"))
     def select_service_package(call):
         _, service_id, rate, min_qty, max_qty = call.data.split("|")
         uid = call.from_user.id
         service_id = int(service_id)
 
-        # Tìm lại thông tin chi tiết gói để kiểm tra có mảng minutes không
-        services = fetch_tiktok_live_services()
+        services = fetch_all_tiktok_services()
         selected = next((s for s in services if int(s["service"]) == service_id), None)
 
         user_orders[uid] = {
@@ -149,14 +220,13 @@ def register_buff_live_handlers(bot: telebot.TeleBot, get_db, db_lock):
             "name": selected.get("name", "Dịch vụ TikTok") if selected else "Dịch vụ TikTok",
             "type": selected.get("type", "Default") if selected else "Default",
             "rate": float(rate),
-            "min": int(min_qty),
+            "min": max(500, int(min_qty)),
             "max": int(max_qty),
             "minutes": None
         }
 
         bot.answer_callback_query(call.id)
 
-        # Nếu là gói LiveStream có danh sách phút -> cho khách chọn số phút trước
         minutes_list = selected.get("minutes") if selected else None
         if minutes_list and isinstance(minutes_list, list):
             markup = types.InlineKeyboardMarkup(row_width=3)
@@ -174,7 +244,6 @@ def register_buff_live_handlers(bot: telebot.TeleBot, get_db, db_lock):
         else:
             _prompt_link(bot, call.message.chat.id, uid)
 
-    # Bước 1.5: Khách chọn số phút (nếu là gói LiveStream)
     @bot.callback_query_handler(func=lambda call: call.data.startswith("livemin|"))
     def select_live_minutes(call):
         uid = call.from_user.id
@@ -198,7 +267,6 @@ def register_buff_live_handlers(bot: telebot.TeleBot, get_db, db_lock):
         )
         bot_inst.register_next_step_handler(msg, process_live_link)
 
-    # Bước 2: Nhận Link từ khách
     def process_live_link(message):
         uid = message.from_user.id
         text = (message.text or "").strip()
@@ -220,21 +288,21 @@ def register_buff_live_handlers(bot: telebot.TeleBot, get_db, db_lock):
         user_orders[uid]["link"] = text
         info = user_orders[uid]
         mins = info.get("minutes") or 1
-        price_100 = calculate_sell_price(info["rate"], 100, mins)
+        min_qty = info["min"]
+        price_min = calculate_sell_price(info["rate"], min_qty, mins)
         min_note = f" ({info['minutes']} phút)" if info.get("minutes") else ""
 
         msg = bot.send_message(
             message.chat.id,
             f"🔢 <b>Nhập số lượng cần tăng{min_note}:</b>\n"
-            f"• Tối thiểu: <code>{info['min']}</code>\n"
+            f"• Tối thiểu: <code>{min_qty}</code>\n"
             f"• Tối đa: <code>{info['max']}</code>\n"
-            f"• Đơn giá: <code>{price_100:,}đ</code> / 100\n\n"
-            f"Gõ số lượng (VD: <code>{info['min']}</code>) hoặc gõ <code>huy</code>:",
+            f"• Giá gói tối thiểu ({min_qty}): <code>{price_min:,}đ</code>\n\n"
+            f"Gõ số lượng (VD: <code>{min_qty}</code>) hoặc gõ <code>huy</code>:",
             parse_mode="HTML"
         )
         bot.register_next_step_handler(msg, process_live_quantity)
 
-    # Bước 3: Nhận Số lượng -> Xác nhận thanh toán
     def process_live_quantity(message):
         uid = message.from_user.id
         text = (message.text or "").strip()
@@ -245,7 +313,7 @@ def register_buff_live_handlers(bot: telebot.TeleBot, get_db, db_lock):
             return
 
         if not text.isdigit():
-            msg = bot.send_message(message.chat.id, "⚠️ Vui lòng chỉ nhập số nguyên (VD: 100, 500):")
+            msg = bot.send_message(message.chat.id, "⚠️ Vui lòng chỉ nhập số nguyên (VD: 500, 1000):")
             bot.register_next_step_handler(msg, process_live_quantity)
             return
 
@@ -290,7 +358,6 @@ def register_buff_live_handlers(bot: telebot.TeleBot, get_db, db_lock):
             reply_markup=markup
         )
 
-    # Bước 4: Trừ tiền và đẩy đơn sang API
     @bot.callback_query_handler(func=lambda call: call.data in ["confirm_live_order", "cancel_live_order"])
     def execute_live_order(call):
         uid = call.from_user.id
