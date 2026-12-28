@@ -69,14 +69,19 @@ def send_smm_order(service_id, link, quantity, minutes=None):
         return {"error": str(e)}
 
 def calculate_sell_price(rate_per_1000, quantity, minutes=1):
-    # Nếu là gói LiveStream có số phút, nhân thêm hệ số phút
     multiplier = int(minutes) if minutes else 1
-    base_cost = (float(rate_per_1000) / 1000.0) * int(quantity) * multiplier
-    if str(MARKUP_MODE).lower() == "percent":
-        sell_price = base_cost * (1 + MARKUP_VALUE / 100.0)
-    else:
-        sell_price = base_cost + MARKUP_VALUE
-    return math.ceil(sell_price)
+    rate = float(rate_per_1000)
+    
+    # Quy đổi sang VNĐ nếu web nguồn trả về đơn vị USD (rate < 100)
+    if rate < 100:
+        rate = rate * 25500
+
+    # Tính giá vốn gốc của đơn hàng
+    base_cost = (rate / 1000.0) * int(quantity) * multiplier
+    
+    # Cộng thẳng 25,000đ tiền lời vào mỗi đơn hàng
+    profit = 25000
+    return math.ceil(base_cost + profit)
 
 # ==========================================================
 # 2. HÀM ĐỒNG BỘ VÍ TIỀN SQLITE VỚI BOT.PY
