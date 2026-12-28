@@ -290,7 +290,7 @@ def build_customer_menu(user_id):
         f"SỐ DƯ: <b>{user['balance']:,}đ</b>"
     )
     return text, markup
-def build_api_catalog_view(page=0, is_admin=False):
+def build_api_catalog_view(page=0, is_admin=False, user_balance=None):
     items = supplier_get_products(only_in_stock=True)
     if not items:
         return None, None
@@ -339,10 +339,8 @@ def build_api_catalog_view(page=0, is_admin=False):
     markup.row(make_btn("QUAY LẠI", callback_data="refresh_menu", style="danger"))
 
     text = f"<b>TÀI NGUYÊN CÓ SẴN ({total_pages} TRANG)</b>"
-    if is_admin:
-        bal = supplier_get_balance()
-        if bal is not None:
-            text += f"\n<i>[Ví nguồn: {bal:,}đ]</i>"
+    if user_balance is not None:
+        text += f"\n💳 Số dư của bạn: <b>{int(user_balance):,}đ</b>"
     return text, markup
 
 def build_kenh_tiktok_view(page=0):
@@ -433,7 +431,8 @@ def admin_count_api_groups(message):
 
 @bot.message_handler(commands=['khotainguyen', 'kho_api'])
 def cmd_menu_full_stock(message):
-    text, markup = build_api_catalog_view(0, is_admin=(message.from_user.id == ADMIN_ID))
+    u = get_user(message.from_user.id)
+    text, markup = build_api_catalog_view(0, is_admin=(message.from_user.id == ADMIN_ID), user_balance=u["balance"])
     if not text:
         text, markup = build_customer_menu(message.from_user.id)
     bot.send_message(message.chat.id, text, reply_markup=markup, parse_mode="HTML")
@@ -589,7 +588,8 @@ def callback_handler(call):
 
     if call.data.startswith("apipage|"):
         page = int(call.data.split("|")[1])
-        text, markup = build_api_catalog_view(page, is_admin=(uid == ADMIN_ID))
+        u = get_user(uid)
+        text, markup = build_api_catalog_view(page, is_admin=(uid == ADMIN_ID), user_balance=u["balance"])
         if not text:
             bot.answer_callback_query(call.id, "Kho API hiện tạm trống!", show_alert=True)
             return
@@ -1027,7 +1027,7 @@ def cmd_start_welcome(message):
     )
     bot.send_message(message.chat.id, welcome_text, parse_mode="HTML")
 
-    text, markup = build_api_catalog_view(0, is_admin=(uid == ADMIN_ID))
+    text, markup = build_api_catalog_view(0, is_admin=(uid == ADMIN_ID), user_balance=user["balance"])
     if not text:
         text, markup = build_customer_menu(uid)
     bot.send_message(message.chat.id, text, reply_markup=markup, parse_mode="HTML")
