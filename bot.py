@@ -390,6 +390,9 @@ def direct_buff_tuong_tac(message):
     from smm_bot import send_tiktok_category_menu
     send_tiktok_category_menu(bot, message.chat.id)
 
+from smm_bot import register_buff_live_handlers
+register_buff_live_handlers(bot, get_db, db_lock)
+
 
 @bot.message_handler(commands=['loai_api'])
 def admin_count_api_groups(message):
