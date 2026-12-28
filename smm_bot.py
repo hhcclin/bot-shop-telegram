@@ -21,19 +21,25 @@ def fetch_tiktok_live_services():
         "action": "services",
         "lang": "vi"
     }
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
+    }
     try:
-        res = requests.post(SMM_API_URL, data=payload, timeout=15).json()
+        r = requests.post(SMM_API_URL, data=payload, headers=headers, timeout=15)
+        res = r.json()
         if not isinstance(res, list):
+            print("SMM API RAW RESPONSE:", res, flush=True)
             return []
         
-        tiktok_services = []
+        # Ưu tiên lọc các gói có từ khóa live / mắt / follow / tiktok
+        filtered = []
         for s in res:
-            name_lower = s.get("name", "").lower()
-            cat_lower = s.get("category", "").lower()
-            if "tiktok" in name_lower or "tiktok" in cat_lower:
-                if any(k in name_lower for k in ["live", "mắt", "follow", "fl", "người theo dõi"]):
-                    tiktok_services.append(s)
-        return tiktok_services
+            text = (str(s.get("name", "")) + " " + str(s.get("category", ""))).lower()
+            if any(k in text for k in ["tiktok", "live", "mắt", "follow", "fl", "theo dõi"]):
+                filtered.append(s)
+        
+        # Nếu bộ lọc không khớp từ khóa nào, trả về luôn danh sách gốc của web
+        return filtered if filtered else res
     except Exception as e:
         print("SMM SERVICES ERR:", e, flush=True)
         return []
