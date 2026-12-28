@@ -277,6 +277,7 @@ def build_customer_menu(user_id):
     )
     markup.row(cat_btn("vip_tele", "Nâng VIP & Tele VIP Sẵn 1 Tháng"))
     markup.row(cat_btn("ai_vpn", "AI - Chat Gpt - Capcut - Vpn"))
+    markup.row(make_btn("🔴 BUFF MẮT LIVE TIKTOK", callback_data="menu_buff_live"))
     markup.row(
         make_btn("/// NẠP TIỀN", callback_data="dep_menu"),
         make_btn("GỬI TIN NHẮN ADMIN", url=SUPPORT_URL),
@@ -337,6 +338,7 @@ def build_api_catalog_view(page=0, is_admin=False):
         if nav:
             markup.row(*nav)
 
+    markup.row(make_btn("🔴 BUFF MẮT LIVE TIKTOK", callback_data="menu_buff_live"))
     markup.row(make_btn("QUAY LẠI", callback_data="refresh_menu", style="danger"))
 
     text = f"<b>TÀI NGUYÊN CÓ SẴN ({total_pages} TRANG)</b>"
@@ -386,6 +388,33 @@ def build_kenh_tiktok_view(page=0):
 
     text = f"<b>KÊNH TIKTOK ({total_pages} TRANG)</b>"
     return text, markup
+@bot.message_handler(commands=['bufftuongtac'])
+def direct_buff_tuong_tac(message):
+    from smm_bot import fetch_tiktok_live_services, calculate_sell_price
+    from telebot import types
+    chat_id = message.chat.id
+    wait_msg = bot.send_message(chat_id, "⏳ Đang tải danh sách gói Buff Live & Follow TikTok...")
+    services = fetch_tiktok_live_services()
+    try:
+        bot.delete_message(chat_id, wait_msg.message_id)
+    except Exception:
+        pass
+    if not services:
+        bot.send_message(chat_id, "❌ Không tải được danh sách gói (kiểm tra lại SMM_API_KEY).")
+        return
+    markup = types.InlineKeyboardMarkup(row_width=1)
+    for s in services[:20]:
+        sample_price = calculate_sell_price(s["rate"], 100)
+        btn_text = f"⚡ {s['name']} (~{sample_price:,}đ / 100)"
+        cb_data = f"buylive|{s['service']}|{s['rate']}|{s['min']}|{s['max']}"
+        markup.add(types.InlineKeyboardButton(btn_text, callback_data=cb_data))
+    bot.send_message(
+        chat_id,
+        "🔥 <b>DỊCH VỤ BUFF MẮT LIVE & FOLLOW TIKTOK</b>\nVui lòng chọn gói bên dưới:",
+        parse_mode="HTML",
+        reply_markup=markup
+    )
+
 @bot.message_handler(commands=['loai_api'])
 def admin_count_api_groups(message):
     if message.from_user.id != ADMIN_ID:
@@ -998,6 +1027,8 @@ def admin_list_users(message):
         chunk += line
     if chunk:
         bot.send_message(message.chat.id, chunk, parse_mode="HTML")
+from smm_bot import register_buff_live_handlers
+register_buff_live_handlers(bot, get_db, db_lock)
 
 @bot.message_handler(commands=['start', 'menu', 'help'])
 def cmd_start_welcome(message):
