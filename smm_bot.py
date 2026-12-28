@@ -70,17 +70,13 @@ def send_smm_order(service_id, link, quantity, minutes=None):
 
 def calculate_sell_price(rate_per_1000, quantity, minutes=1):
     multiplier = int(minutes) if minutes else 1
-    rate = float(rate_per_1000)
-    
-    # Quy đổi sang VNĐ nếu web nguồn trả về đơn vị USD (rate < 100)
-    if rate < 100:
-        rate = rate * 25500
+    rate_vnd = float(rate_per_1000)
 
-    # Tính giá vốn gốc của đơn hàng
-    base_cost = (rate / 1000.0) * int(quantity) * multiplier
+    # Tính giá gốc VNĐ trực tiếp từ trang chủ tangmatlive.org
+    base_cost = (rate_vnd / 1000.0) * int(quantity) * multiplier
     
-    # Cộng thẳng 25,000đ tiền lời vào mỗi đơn hàng
-    profit = 25000
+    # Cộng thêm 25,000đ tiền lời vào mỗi đơn hàng
+    profit = float(os.getenv("MARKUP_VALUE", "25000"))
     return math.ceil(base_cost + profit)
 
 # ==========================================================
