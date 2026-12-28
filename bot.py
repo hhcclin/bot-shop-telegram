@@ -336,8 +336,6 @@ def build_api_catalog_view(page=0, is_admin=False):
             nav.append(make_btn(f"TRANG {page + 2}", callback_data=f"apipage|{page + 1}"))
         if nav:
             markup.row(*nav)
-
-    markup.row(make_btn("🔴 BUFF MẮT LIVE TIKTOK", callback_data="menu_buff_live"))
     markup.row(make_btn("QUAY LẠI", callback_data="refresh_menu", style="danger"))
 
     text = f"<b>TÀI NGUYÊN CÓ SẴN ({total_pages} TRANG)</b>"
@@ -389,31 +387,9 @@ def build_kenh_tiktok_view(page=0):
     return text, markup
 @bot.message_handler(commands=['bufftuongtac'])
 def direct_buff_tuong_tac(message):
-    from smm_bot import fetch_tiktok_live_services, calculate_sell_price
-    from telebot import types
-    chat_id = message.chat.id
-    wait_msg = bot.send_message(chat_id, "⏳ Đang tải danh sách gói Buff Live & Follow TikTok...")
-    services = fetch_tiktok_live_services()
-    try:
-        bot.delete_message(chat_id, wait_msg.message_id)
-    except Exception:
-        pass
-    if not services:
-        bot.send_message(chat_id, "❌ Không tải được danh sách gói (kiểm tra lại SMM_API_KEY).")
-        return
-    markup = types.InlineKeyboardMarkup(row_width=1)
-    for s in services[:20]:
-        min_order = max(500, int(s["min"]))
-        sample_price = calculate_sell_price(s["rate"], min_order)
-        btn_text = f"[{sample_price:,}đ/{min_order}] {s['name']}"
-        cb_data = f"buylive|{s['service']}|{s['rate']}|{min_order}|{s['max']}"
-        markup.add(types.InlineKeyboardButton(btn_text, callback_data=cb_data))
-    bot.send_message(
-        chat_id,
-        "🔥 <b>DỊCH VỤ BUFF MẮT LIVE & FOLLOW TIKTOK</b>\nVui lòng chọn gói bên dưới:",
-        parse_mode="HTML",
-        reply_markup=markup
-    )
+    from smm_bot import send_tiktok_category_menu
+    send_tiktok_category_menu(bot, message.chat.id)
+
 
 @bot.message_handler(commands=['loai_api'])
 def admin_count_api_groups(message):
