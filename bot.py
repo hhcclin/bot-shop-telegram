@@ -405,7 +405,7 @@ def direct_buff_tuong_tac(message):
     markup = types.InlineKeyboardMarkup(row_width=1)
     for s in services[:20]:
         sample_price = calculate_sell_price(s["rate"], 100)
-        btn_text = f"⚡ {s['name']} (~{sample_price:,}đ / 100)"
+        btn_text = f"[{sample_price:,}đ/100] {s['name']}"
         cb_data = f"buylive|{s['service']}|{s['rate']}|{s['min']}|{s['max']}"
         markup.add(types.InlineKeyboardButton(btn_text, callback_data=cb_data))
     bot.send_message(
