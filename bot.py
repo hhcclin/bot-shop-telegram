@@ -277,7 +277,6 @@ def build_customer_menu(user_id):
     )
     markup.row(cat_btn("vip_tele", "Nâng VIP & Tele VIP Sẵn 1 Tháng"))
     markup.row(cat_btn("ai_vpn", "AI - Chat Gpt - Capcut - Vpn"))
-    markup.row(make_btn("🔴 BUFF MẮT LIVE TIKTOK", callback_data="menu_buff_live"))
     markup.row(
         make_btn("/// NẠP TIỀN", callback_data="dep_menu"),
         make_btn("GỬI TIN NHẮN ADMIN", url=SUPPORT_URL),
