@@ -578,6 +578,34 @@ def cmd_menu_admin(message):
 def callback_handler(call):
     uid = call.from_user.id
     user = get_user(uid)
+    if call.data == "open_kho_now":
+        bot.answer_callback_query(call.id)
+        text, markup = build_api_catalog_view(0, is_admin=(uid == ADMIN_ID), user_balance=user["balance"])
+        if text:
+            bot.edit_message_text(text, call.message.chat.id, call.message.message_id, parse_mode="HTML", reply_markup=markup)
+        return
+
+    if call.data == "back_main_menu":
+        bot.answer_callback_query(call.id)
+        markup = InlineKeyboardMarkup()
+        markup.row(
+            make_btn("📦 KHO TÀI NGUYÊN", callback_data="open_kho_now"),
+            make_btn("🔥 BUFF TƯƠNG TÁC", callback_data="smm_back_cats"),
+        )
+        markup.row(
+            make_btn("/// NẠP TIỀN", callback_data="dep_menu"),
+            make_btn("GỬI TIN NHẮN ADMIN", url="https://t.me/linhhcc"),
+        )
+        text = (
+            f"👋 <b>CHÀO MỪNG ĐẾN VỚI HỆ THỐNG TỰ ĐỘNG 24/7</b>\n"
+            f"━━━━━━━━━━━━━━━━━━\n"
+            f"🆔 ID của bạn: <code>{uid}</code>\n"
+            f"💳 Số dư ví chung: <b>{int(user['balance']):,}đ</b>\n"
+            f"━━━━━━━━━━━━━━━━━━\n"
+            f"👇 <i>Chọn dịch vụ bạn muốn sử dụng bên dưới:</i>"
+        )
+        bot.edit_message_text(text, call.message.chat.id, call.message.message_id, parse_mode="HTML", reply_markup=markup)
+        return
 
     if call.data == "refresh_menu":
         text, markup = build_customer_menu(uid)
