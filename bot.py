@@ -1114,7 +1114,7 @@ def cmd_start_welcome(message):
     )
     markup.row(
         make_btn("/// NẠP TIỀN", callback_data="dep_menu"),
-        make_btn("GỬI TIN NHẮN ADMIN", url=SUPPORT_URL),
+        make_btn("GỬI TIN NHẮN ADMIN", url="https://t.me/linhhcc"),
     )
 
     text = (
@@ -1127,10 +1127,6 @@ def cmd_start_welcome(message):
     )
     bot.send_message(message.chat.id, text, parse_mode="HTML", reply_markup=markup)
 
-    text, markup = build_api_catalog_view(0, is_admin=(uid == ADMIN_ID), user_balance=user["balance"])
-    if not text:
-        text, markup = build_customer_menu(uid)
-    bot.send_message(message.chat.id, text, reply_markup=markup, parse_mode="HTML")
 
 @bot.message_handler(func=lambda message: True, content_types=['text'])
 def auto_reply_fallback(message):
