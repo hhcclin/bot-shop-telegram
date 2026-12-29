@@ -1120,6 +1120,15 @@ def admin_list_users(message):
 from smm_bot import register_buff_live_handlers
 register_buff_live_handlers(bot, get_db, db_lock)
 
+   @bot.callback_query_handler(func=lambda call: call.data == "open_kho_now")
+   def cb_open_kho_now(call):
+       bot.answer_callback_query(call.id)
+       uid = call.from_user.id
+       u = get_user(uid)
+       text, markup = build_api_catalog_view(0, is_admin=(uid == ADMIN_ID), user_balance=u["balance"])
+       if text:
+           bot.edit_message_text(text, call.message.chat.id, call.message.message_id, parse_mode="HTML", reply_markup=markup)
+
 @bot.callback_query_handler(func=lambda call: call.data == "back_main_menu")
 def cb_back_main_menu(call):
     bot.answer_callback_query(call.id)
@@ -1128,7 +1137,7 @@ def cb_back_main_menu(call):
 
     markup = InlineKeyboardMarkup()
     markup.row(
-        make_btn("📦 KHO TÀI NGUYÊN", callback_data="apipage|0"),
+        make_btn("📦 KHO TÀI NGUYÊN", callback_data="open_kho_now"),
         make_btn("🔥 BUFF TƯƠNG TÁC", callback_data="smm_back_cats"),
     )
     markup.row(
@@ -1153,7 +1162,7 @@ def cmd_start_welcome(message):
 
     markup = InlineKeyboardMarkup()
     markup.row(
-        make_btn("📦 KHO TÀI NGUYÊN", callback_data="apipage|0"),
+        make_btn("📦 KHO TÀI NGUYÊN", callback_data="open_kho_now"),
         make_btn("🔥 BUFF TƯƠNG TÁC", callback_data="smm_back_cats"),
     )
     markup.row(
