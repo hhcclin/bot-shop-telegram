@@ -1136,7 +1136,7 @@ def cmd_start_welcome(message):
 
     markup = InlineKeyboardMarkup()
     markup.row(
-        make_btn("📦 KHO TÀI NGUYÊN", callback_data="open_khotainguyen"),
+        make_btn("📦 KHO TÀI NGUYÊN", callback_data="apipage|0"),
         make_btn("🔥 BUFF TƯƠNG TÁC", callback_data="smm_back_cats"),
     )
     markup.row(
