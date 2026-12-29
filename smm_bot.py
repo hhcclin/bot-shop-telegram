@@ -155,6 +155,7 @@ def send_tiktok_category_menu(bot: telebot.TeleBot, chat_id: int, edit_msg_id: i
     markup = types.InlineKeyboardMarkup(row_width=1)
     for key, (label, _) in TIKTOK_CATEGORIES.items():
         markup.add(types.InlineKeyboardButton(label, callback_data=f"smmcat|{key}"))
+    markup.add(types.InlineKeyboardButton("📜 LỊCH SỬ ĐƠN HÀNG", callback_data="smm_history"))
     markup.add(types.InlineKeyboardButton("🔙 QUAY LẠI MENU TRANG CHỦ", callback_data="back_main_menu"))
 
     bal_line = f"\n💳 Số dư ví chung: <b>{int(user_balance):,}đ</b>" if user_balance is not None else ""
@@ -398,9 +399,30 @@ def register_buff_live_handlers(bot: telebot.TeleBot, get_db, db_lock):
         api_res = send_smm_order(order["service_id"], order["link"], order["quantity"], order.get("minutes"))
 
         if "order" in api_res:
-            order_id = api_res["order"]
+            order_id = str(api_res["order"])
             new_bal = get_user_balance(uid, get_db, db_lock)
-            
+
+            # Lưu đơn hàng vào database để xem lại lịch sử
+            try:
+                import time as _t
+                with db_lock:
+                    conn = get_db()
+                    c = conn.cursor()
+                    c.execute(
+                        "CREATE TABLE IF NOT EXISTS smm_orders ("
+                        "order_id TEXT PRIMARY KEY, uid BIGINT, service_name TEXT, "
+                        "link TEXT, quantity INTEGER, price BIGINT, created_at BIGINT)"
+                    )
+                    c.execute(
+                        "INSERT INTO smm_orders (order_id, uid, service_name, link, quantity, price, created_at) "
+                        "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                        (order_id, uid, order["name"], order["link"], order["quantity"], total_price, int(_t.time()))
+                    )
+                    conn.commit()
+                    conn.close()
+            except Exception as e:
+                print(f"[SMM] Lỗi lưu lịch sử đơn: {e}")
+
             status_markup = types.InlineKeyboardMarkup()
             status_markup.add(
                 types.InlineKeyboardButton("🔄 KIỂM TRA TRẠNG THÁI", callback_data=f"smm_status|{order_id}")
@@ -427,7 +449,101 @@ def register_buff_live_handlers(bot: telebot.TeleBot, get_db, db_lock):
                 parse_mode="HTML"
             )
 
-    # Xử lý khi khách bấm nút "🔄 KIỂM TRA TRẠNG THÁI"
+    @bot.callback_query_handler(func=lambda call: call.data == "smm_history")
+    def show_smm_order_history(call):
+        uid = call.from_user.id
+        bot.answer_callback_query(call.id, "⏳ Đang tải lịch sử và trạng thái đơn...")
+
+        rows = []
+        try:
+            with db_lock:
+                conn = get_db()
+                c = conn.cursor()
+                c.execute(
+                    "CREATE TABLE IF NOT EXISTS smm_orders ("
+                    "order_id TEXT PRIMARY KEY, uid BIGINT, service_name TEXT, "
+                    "link TEXT, quantity INTEGER, price BIGINT, created_at BIGINT)"
+                )
+                conn.commit()
+                c.execute(
+                    "SELECT order_id, service_name, quantity, price FROM smm_orders "
+                    "WHERE uid = ? ORDER BY created_at DESC LIMIT 10",
+                    (uid,)
+                )
+                rows = c.fetchall()
+                conn.close()
+        except Exception as e:
+            print(f"[SMM] Lỗi đọc lịch sử đơn: {e}")
+
+        markup = types.InlineKeyboardMarkup(row_width=1)
+        markup.add(
+            types.InlineKeyboardButton("🔄 LÀM MỚI TRẠNG THÁI", callback_data="smm_history"),
+            types.InlineKeyboardButton("🔙 QUAY LẠI DỊCH VỤ", callback_data="smm_back_cats")
+        )
+
+        if not rows:
+            bot.edit_message_text(
+                "📜 <b>LỊCH SỬ ĐƠN HÀNG CỦA BẠN</b>\n"
+                "━━━━━━━━━━━━━━━━━━\n"
+                "<i>Bạn chưa có đơn hàng nào gần đây.</i>",
+                call.message.chat.id,
+                call.message.message_id,
+                parse_mode="HTML",
+                reply_markup=markup
+            )
+            return
+
+        # Gọi API kiểm tra trạng thái nhiều đơn cùng lúc
+        order_ids = [str(r[0] if not isinstance(r, dict) else r["order_id"]) for r in rows]
+        statuses_info = {}
+        try:
+            payload = {
+                "key": (SMM_API_KEY or "").strip(),
+                "action": "status",
+                "orders": ",".join(order_ids)
+            }
+            headers = {"User-Agent": "Mozilla/5.0"}
+            res = requests.post(_get_api_url(), data=payload, headers=headers, timeout=15).json()
+            if isinstance(res, dict):
+                statuses_info = res
+        except Exception:
+            pass
+
+        status_map = {
+            "Pending": "⏳ Chờ xử lý",
+            "In progress": "🚀 Đang chạy",
+            "Processing": "⚙️ Đang xử lý",
+            "Completed": "✅ Hoàn thành",
+            "Partial": "⚠️ Hoàn thành 1 phần",
+            "Canceled": "❌ Đã hủy"
+        }
+
+        lines = ["📜 <b>10 ĐƠN HÀNG GẦN NHẤT CỦA BẠN</b>\n━━━━━━━━━━━━━━━━━━"]
+        for r in rows:
+            oid = str(r[0] if not isinstance(r, dict) else r["order_id"])
+            sname = r[1] if not isinstance(r, dict) else r["service_name"]
+            qty = r[2] if not isinstance(r, dict) else r["quantity"]
+            price = r[3] if not isinstance(r, dict) else r["price"]
+
+            st_obj = statuses_info.get(oid, {})
+            raw_st = str(st_obj.get("status", "Đang đồng bộ")) if isinstance(st_obj, dict) else "Đang đồng bộ"
+            vi_st = status_map.get(raw_st, raw_st)
+            remains = st_obj.get("remains", "") if isinstance(st_obj, dict) else ""
+            rem_txt = f" (Còn: {remains})" if remains != "" else ""
+
+            lines.append(
+                f"🔹 Đơn <code>#{oid}</code> • <b>{vi_st}</b>{rem_txt}\n"
+                f"   📦 {sname[:35]}... | SL: <code>{qty}</code> | <code>{int(price):,}đ</code>"
+            )
+
+        bot.edit_message_text(
+            "\n".join(lines),
+            call.message.chat.id,
+            call.message.message_id,
+            parse_mode="HTML",
+            reply_markup=markup
+        )
+
     @bot.callback_query_handler(func=lambda call: call.data.startswith("smm_status|"))
     def check_smm_order_status_btn(call):
         order_id = call.data.split("|")[1]
@@ -438,9 +554,7 @@ def register_buff_live_handlers(bot: telebot.TeleBot, get_db, db_lock):
             "action": "status",
             "order": order_id
         }
-        headers = {
-            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
-        }
+        headers = {"User-Agent": "Mozilla/5.0"}
         try:
             res = requests.post(_get_api_url(), data=payload, headers=headers, timeout=15).json()
             if "error" in res:
@@ -475,5 +589,5 @@ def register_buff_live_handlers(bot: telebot.TeleBot, get_db, db_lock):
                 parse_mode="HTML",
                 reply_markup=status_markup
             )
-        except Exception as e:
+        except Exception:
             bot.send_message(call.message.chat.id, f"⚠️ Lỗi kết nối khi kiểm tra đơn <code>#{order_id}</code>.", parse_mode="HTML")
