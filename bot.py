@@ -1093,23 +1093,39 @@ def admin_list_users(message):
 from smm_bot import register_buff_live_handlers
 register_buff_live_handlers(bot, get_db, db_lock)
 
+@bot.callback_query_handler(func=lambda call: call.data == "open_khotainguyen")
+def cb_open_kho_tai_nguyen(call):
+    bot.answer_callback_query(call.id)
+    uid = call.from_user.id
+    u = get_user(uid)
+    text, markup = build_api_catalog_view(0, is_admin=(uid == ADMIN_ID), user_balance=u["balance"])
+    if text:
+        bot.edit_message_text(text, call.message.chat.id, call.message.message_id, parse_mode="HTML", reply_markup=markup)
+
 @bot.message_handler(commands=['start', 'menu', 'help'])
 def cmd_start_welcome(message):
     uid = message.from_user.id
-    ten_khach = (message.from_user.first_name or "bạn").replace("<", "").replace(">", "")
     user = get_user(uid)
 
-    welcome_text = (
-        f"👋 <b>CHÀO MỪNG {ten_khach.upper()} ĐẾN VỚI HỆ THỐNG TỰ ĐỘNG!</b>\n"
-        f"━━━━━━━━━━━━━━━━━━\n"
-        f"• ID tài khoản: <code>{uid}</code>\n"
-        f"• Số dư hiện tại: <b>{user['balance']:,}đ</b>\n\n"
-        f"📌 <b>Hướng dẫn nhanh:</b>\n"
-        f"1. Bấm <b>NẠP TIỀN</b> để quét mã QR / USDT (cộng tự động 24/7).\n"
-        f"2. Chọn danh mục tài nguyên bên dưới để mua và nhận hàng ngay lập tức.\n"
-        f"3. Cần hỗ trợ riêng, bấm <b>GỬI TIN NHẮN ADMIN</b>."
+    markup = InlineKeyboardMarkup()
+    markup.row(
+        make_btn("📦 KHO TÀI NGUYÊN", callback_data="open_khotainguyen"),
+        make_btn("🔥 BUFF TƯƠNG TÁC", callback_data="smm_back_cats"),
     )
-    bot.send_message(message.chat.id, welcome_text, parse_mode="HTML")
+    markup.row(
+        make_btn("/// NẠP TIỀN", callback_data="dep_menu"),
+        make_btn("GỬI TIN NHẮN ADMIN", url=SUPPORT_URL),
+    )
+
+    text = (
+        f"👋 <b>CHÀO MỪNG ĐẾN VỚI HỆ THỐNG TỰ ĐỘNG 24/7</b>\n"
+        f"━━━━━━━━━━━━━━━━━━\n"
+        f"🆔 ID của bạn: <code>{uid}</code>\n"
+        f"💳 Số dư ví chung: <b>{int(user['balance']):,}đ</b>\n"
+        f"━━━━━━━━━━━━━━━━━━\n"
+        f"👇 <i>Chọn dịch vụ bạn muốn sử dụng bên dưới:</i>"
+    )
+    bot.send_message(message.chat.id, text, parse_mode="HTML", reply_markup=markup)
 
     text, markup = build_api_catalog_view(0, is_admin=(uid == ADMIN_ID), user_balance=user["balance"])
     if not text:
