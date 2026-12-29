@@ -151,14 +151,17 @@ def refund_user_balance(uid: int, amount: int, get_db, db_lock):
 # ==========================================================
 # 3. MENU 5 DANH MỤC & LUỒNG ĐẶT ĐƠN
 # ==========================================================
-def send_tiktok_category_menu(bot: telebot.TeleBot, chat_id: int, edit_msg_id: int = None):
+def send_tiktok_category_menu(bot: telebot.TeleBot, chat_id: int, edit_msg_id: int = None, user_balance: int = None):
     markup = types.InlineKeyboardMarkup(row_width=1)
     for key, (label, _) in TIKTOK_CATEGORIES.items():
         markup.add(types.InlineKeyboardButton(label, callback_data=f"smmcat|{key}"))
+    markup.add(types.InlineKeyboardButton("🔙 QUAY LẠI MENU TRANG CHỦ", callback_data="back_main_menu"))
 
+    bal_line = f"\n💳 Số dư ví chung: <b>{int(user_balance):,}đ</b>" if user_balance is not None else ""
     text = (
-        "🎵 <b>DỊCH VỤ TĂNG TƯƠNG TÁC TIKTOK</b>\n"
-        "Vui lòng chọn loại dịch vụ bạn cần bên dưới:"
+        f"🎵 <b>DỊCH VỤ TĂNG TƯƠNG TÁC TIKTOK</b>"
+        f"{bal_line}\n"
+        f"Vui lòng chọn loại dịch vụ bạn cần bên dưới:"
     )
     if edit_msg_id:
         bot.edit_message_text(text, chat_id, edit_msg_id, parse_mode="HTML", reply_markup=markup)
@@ -207,7 +210,8 @@ def register_buff_live_handlers(bot: telebot.TeleBot, get_db, db_lock):
     @bot.callback_query_handler(func=lambda call: call.data == "smm_back_cats")
     def back_to_categories(call):
         bot.answer_callback_query(call.id)
-        send_tiktok_category_menu(bot, call.message.chat.id, call.message.message_id)
+        bal = get_user_balance(call.from_user.id, get_db, db_lock)
+        send_tiktok_category_menu(bot, call.message.chat.id, call.message.message_id, user_balance=bal)
 
     # Bước 2: Khách chọn 1 gói cụ thể
     @bot.callback_query_handler(func=lambda call: call.data.startswith("buylive|"))
