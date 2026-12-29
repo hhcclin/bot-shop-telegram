@@ -40,6 +40,90 @@ def get_db():
     conn.row_factory = sqlite3.Row
     return conn
 
+import re as _sql_re
+
+DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
+
+class _PgCursorWrapper:
+    def __init__(self, cur):
+        self._cur = cur
+
+    def _translate(self, sql):
+        s = sql.strip()
+        # 1. Xử lý PRAGMA table_info(...) cho SePay & smm_bot.py
+        m_pragma = _sql_re.match(r"PRAGMA\s+table_info\s*\(\s*(\w+)\s*\)", s, _sql_re.IGNORECASE)
+        if m_pragma:
+            tbl = m_pragma.group(1).lower()
+            return (
+                f"SELECT ordinal_position - 1, column_name, data_type, 0, column_default, 0 "
+                f"FROM information_schema.columns WHERE table_name = '{tbl}' ORDER BY ordinal_position"
+            )
+        # 2. Chuyển cú pháp tạo bảng SQLite sang PostgreSQL (dùng BIGINT cho Telegram ID)
+        s = _sql_re.sub(r"id\s+INTEGER\s+PRIMARY\s+KEY\s+AUTOINCREMENT", "id SERIAL PRIMARY KEY", s, flags=_sql_re.IGNORECASE)
+        s = _sql_re.sub(r"user_id\s+INTEGER\s+PRIMARY\s+KEY", "user_id BIGINT PRIMARY KEY", s, flags=_sql_re.IGNORECASE)
+        s = _sql_re.sub(r"\b(uid|buyer_id|added_at|sold_at|time|balance|price|amount)\s+INTEGER\b", r"\1 BIGINT", s, flags=_sql_re.IGNORECASE)
+        # 3. Chuyển INSERT OR IGNORE -> ON CONFLICT DO NOTHING
+        if _sql_re.search(r"INSERT\s+OR\s+IGNORE\s+INTO", s, _sql_re.IGNORECASE):
+            s = _sql_re.sub(r"INSERT\s+OR\s+IGNORE\s+INTO", "INSERT INTO", s, flags=_sql_re.IGNORECASE)
+            if "ON CONFLICT" not in s.upper():
+                s = s.rstrip(";") + " ON CONFLICT DO NOTHING"
+        # 4. Đổi placeholder ? sang %s
+        s = s.replace("?", "%s")
+        return s
+
+    def execute(self, sql, params=None):
+        pg_sql = self._translate(sql)
+        if params is not None:
+            self._cur.execute(pg_sql, params)
+        else:
+            self._cur.execute(pg_sql)
+        return self
+
+    def executemany(self, sql, seq_of_params):
+        pg_sql = self._translate(sql)
+        self._cur.executemany(pg_sql, seq_of_params)
+        return self
+
+    def fetchone(self):
+        return self._cur.fetchone()
+
+    def fetchall(self):
+        return self._cur.fetchall()
+
+    @property
+    def lastrowid(self):
+        return getattr(self._cur, "lastrowid", None)
+
+    @property
+    def rowcount(self):
+        return self._cur.rowcount
+
+class _PgConnWrapper:
+    def __init__(self, conn):
+        self._conn = conn
+
+    def cursor(self):
+        return _PgCursorWrapper(self._conn.cursor())
+
+    def execute(self, sql, params=None):
+        cur = self.cursor()
+        cur.execute(sql, params)
+        return cur
+
+    def commit(self):
+        self._conn.commit()
+
+    def close(self):
+        self._conn.close()
+
+def get_db():
+    if DATABASE_URL:
+        import psycopg2
+        conn = psycopg2.connect(DATABASE_URL)
+        return _PgConnWrapper(conn)
+    conn = sqlite3.connect("bot.db", check_same_thread=False)
+    return conn
+
 def init_db():
     with db_lock:
         conn = get_db()
