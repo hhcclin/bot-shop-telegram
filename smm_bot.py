@@ -390,16 +390,24 @@ def register_buff_live_handlers(bot: telebot.TeleBot, get_db, db_lock):
         api_res = send_smm_order(order["service_id"], order["link"], order["quantity"], order.get("minutes"))
 
         if "order" in api_res:
+            order_id = api_res["order"]
             new_bal = get_user_balance(uid, get_db, db_lock)
+            
+            status_markup = types.InlineKeyboardMarkup()
+            status_markup.add(
+                types.InlineKeyboardButton("🔄 KIỂM TRA TRẠNG THÁI", callback_data=f"smm_status|{order_id}")
+            )
+
             bot.send_message(
                 call.message.chat.id,
                 f"🎉 <b>LÊN ĐƠN THÀNH CÔNG!</b>\n"
-                f"• Mã đơn hàng: <code>#{api_res['order']}</code>\n"
+                f"• Mã đơn hàng: <code>#{order_id}</code>\n"
                 f"• Số lượng: <code>{order['quantity']}</code>\n"
                 f"• Đã thanh toán: <code>{total_price:,}đ</code>\n"
                 f"• Số dư còn lại: <code>{new_bal:,}đ</code>\n"
                 f"• Trạng thái: <i>Đang chạy tự động</i>",
-                parse_mode="HTML"
+                parse_mode="HTML",
+                reply_markup=status_markup
             )
         else:
             refund_user_balance(uid, total_price, get_db, db_lock)
@@ -410,3 +418,54 @@ def register_buff_live_handlers(bot: telebot.TeleBot, get_db, db_lock):
                 f"Lý do: <code>{err_msg}</code>",
                 parse_mode="HTML"
             )
+
+    # Xử lý khi khách bấm nút "🔄 KIỂM TRA TRẠNG THÁI"
+    @bot.callback_query_handler(func=lambda call: call.data.startswith("smm_status|"))
+    def check_smm_order_status_btn(call):
+        order_id = call.data.split("|")[1]
+        bot.answer_callback_query(call.id, "⏳ Đang kiểm tra tiến độ đơn hàng...")
+
+        payload = {
+            "key": (SMM_API_KEY or "").strip(),
+            "action": "status",
+            "order": order_id
+        }
+        headers = {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
+        }
+        try:
+            res = requests.post(_get_api_url(), data=payload, headers=headers, timeout=15).json()
+            if "error" in res:
+                bot.send_message(call.message.chat.id, f"⚠️ Không kiểm tra được đơn <code>#{order_id}</code>: {res['error']}", parse_mode="HTML")
+                return
+
+            status_map = {
+                "Pending": "⏳ Đang chờ xử lý",
+                "In progress": "🚀 Đang chạy",
+                "Processing": "⚙️ Đang xử lý",
+                "Completed": "✅ Đã hoàn thành",
+                "Partial": "⚠️ Hoàn thành một phần",
+                "Canceled": "❌ Đã hủy"
+            }
+            raw_status = str(res.get("status", "Unknown"))
+            vi_status = status_map.get(raw_status, raw_status)
+            remains = res.get("remains", "0")
+            start_count = res.get("start_count", "0")
+
+            status_markup = types.InlineKeyboardMarkup()
+            status_markup.add(
+                types.InlineKeyboardButton("🔄 CẬP NHẬT LẠI TRẠNG THÁI", callback_data=f"smm_status|{order_id}")
+            )
+
+            bot.send_message(
+                call.message.chat.id,
+                f"📊 <b>TRẠNG THÁI ĐƠN HÀNG #{order_id}</b>\n"
+                f"━━━━━━━━━━━━━━━━━━\n"
+                f"• Trạng thái: <b>{vi_status}</b>\n"
+                f"• Số lượng ban đầu: <code>{start_count}</code>\n"
+                f"• Số lượng còn lại: <code>{remains}</code>",
+                parse_mode="HTML",
+                reply_markup=status_markup
+            )
+        except Exception as e:
+            bot.send_message(call.message.chat.id, f"⚠️ Lỗi kết nối khi kiểm tra đơn <code>#{order_id}</code>.", parse_mode="HTML")
