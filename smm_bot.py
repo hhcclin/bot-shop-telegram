@@ -61,8 +61,12 @@ def get_services_by_cat(cat_key):
     matched = []
     for s in all_sv:
         text = (str(s.get("name", "")) + " " + str(s.get("category", ""))).lower()
-        # Tách riêng gói Livestream để không bị lẫn với Like/Comment thường
-        is_live_item = ("live" in text or "livestream" in text or "mắt" in text or str(s.get("type", "")) == "LiveStream")
+        has_minutes = bool(s.get("minutes"))
+        is_live_item = (
+            has_minutes
+            or str(s.get("type", "")).lower() == "livestream"
+            or any(k in text for k in ["live", "livestream", "mắt", "trực tiếp"])
+        )
         if cat_key == "live":
             if is_live_item:
                 matched.append(s)
