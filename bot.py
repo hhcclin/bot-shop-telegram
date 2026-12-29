@@ -35,10 +35,6 @@ bot = telebot.TeleBot(BOT_TOKEN)
 app = Flask(__name__)
 db_lock = threading.Lock()
 ADMIN_UPLOAD_MODE = ""
-def get_db():
-    conn = sqlite3.connect("shop_bot.db", check_same_thread=False)
-    conn.row_factory = sqlite3.Row
-    return conn
 
 import re as _sql_re
 
@@ -122,6 +118,37 @@ def get_db():
         conn = psycopg2.connect(DATABASE_URL)
         return _PgConnWrapper(conn)
     conn = sqlite3.connect("bot.db", check_same_thread=False)
+    return conn
+class _HybridRow(dict):
+    def __init__(self, mapping):
+        super().__init__(mapping)
+        self._vals = list(mapping.values())
+
+    def __getitem__(self, key):
+        if isinstance(key, int):
+            return self._vals[key]
+        return super().__getitem__(key)
+
+class _HybridCursorWrapper(_PgCursorWrapper):
+    def fetchone(self):
+        r = self._cur.fetchone()
+        return _HybridRow(r) if isinstance(r, dict) else r
+
+    def fetchall(self):
+        return [_HybridRow(r) if isinstance(r, dict) else r for r in self._cur.fetchall()]
+
+class _HybridConnWrapper(_PgConnWrapper):
+    def cursor(self):
+        return _HybridCursorWrapper(self._conn.cursor())
+
+def get_db():
+    if DATABASE_URL:
+        import psycopg2
+        import psycopg2.extras
+        conn = psycopg2.connect(DATABASE_URL, cursor_factory=psycopg2.extras.RealDictCursor)
+        return _HybridConnWrapper(conn)
+    conn = sqlite3.connect("shop_bot.db", check_same_thread=False)
+    conn.row_factory = sqlite3.Row
     return conn
 
 def init_db():
