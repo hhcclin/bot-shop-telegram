@@ -392,7 +392,7 @@ def build_customer_menu(user_id):
         make_btn("/// NẠP TIỀN", callback_data="dep_menu"),
         make_btn("GỬI TIN NHẮN ADMIN", url=SUPPORT_URL),
     )
-    markup.row(make_btn("QUAY LẠI", callback_data="refresh_menu", style="danger"))
+    markup.row(make_btn("QUAY LẠI", callback_data="back_main_menu", style="danger"))
 
     text = (
         f"<b>TÀI NGUYÊN CÓ SẴN (1 TRANG)</b>\n"
@@ -447,7 +447,7 @@ def build_api_catalog_view(page=0, is_admin=False, user_balance=None):
             nav.append(make_btn(f"TRANG {page + 2}", callback_data=f"apipage|{page + 1}"))
         if nav:
             markup.row(*nav)
-    markup.row(make_btn("QUAY LẠI", callback_data="refresh_menu", style="danger"))
+    markup.row(make_btn("QUAY LẠI", callback_data="back_main_menu", style="danger"))
 
     text = f"<b>TÀI NGUYÊN CÓ SẴN ({total_pages} TRANG)</b>"
     if user_balance is not None:
@@ -1120,14 +1120,31 @@ def admin_list_users(message):
 from smm_bot import register_buff_live_handlers
 register_buff_live_handlers(bot, get_db, db_lock)
 
-@bot.callback_query_handler(func=lambda call: call.data == "open_khotainguyen")
-def cb_open_kho_tai_nguyen(call):
+@bot.callback_query_handler(func=lambda call: call.data == "back_main_menu")
+def cb_back_main_menu(call):
     bot.answer_callback_query(call.id)
     uid = call.from_user.id
-    u = get_user(uid)
-    text, markup = build_api_catalog_view(0, is_admin=(uid == ADMIN_ID), user_balance=u["balance"])
-    if text:
-        bot.edit_message_text(text, call.message.chat.id, call.message.message_id, parse_mode="HTML", reply_markup=markup)
+    user = get_user(uid)
+
+    markup = InlineKeyboardMarkup()
+    markup.row(
+        make_btn("📦 KHO TÀI NGUYÊN", callback_data="apipage|0"),
+        make_btn("🔥 BUFF TƯƠNG TÁC", callback_data="smm_back_cats"),
+    )
+    markup.row(
+        make_btn("/// NẠP TIỀN", callback_data="dep_menu"),
+        make_btn("GỬI TIN NHẮN ADMIN", url="https://t.me/linhhcc"),
+    )
+
+    text = (
+        f"👋 <b>CHÀO MỪNG ĐẾN VỚI HỆ THỐNG TỰ ĐỘNG 24/7</b>\n"
+        f"━━━━━━━━━━━━━━━━━━\n"
+        f"🆔 ID của bạn: <code>{uid}</code>\n"
+        f"💳 Số dư ví chung: <b>{int(user['balance']):,}đ</b>\n"
+        f"━━━━━━━━━━━━━━━━━━\n"
+        f"👇 <i>Chọn dịch vụ bạn muốn sử dụng bên dưới:</i>"
+    )
+    bot.edit_message_text(text, call.message.chat.id, call.message.message_id, parse_mode="HTML", reply_markup=markup)
 
 @bot.message_handler(commands=['start', 'menu', 'help'])
 def cmd_start_welcome(message):
