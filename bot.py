@@ -1120,8 +1120,8 @@ def admin_list_users(message):
 from smm_bot import register_buff_live_handlers
 register_buff_live_handlers(bot, get_db, db_lock)
 
-   @bot.callback_query_handler(func=lambda call: call.data == "open_kho_now")
-   def cb_open_kho_now(call):
+@bot.callback_query_handler(func=lambda call: call.data == "open_kho_now")
+def cb_open_kho_now(call):
        bot.answer_callback_query(call.id)
        uid = call.from_user.id
        u = get_user(uid)
